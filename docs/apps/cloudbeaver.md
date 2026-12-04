@@ -64,7 +64,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 |---------|-------|--------|
 | `cloudbeaver` | `dbeaver/cloudbeaver:26.2.5.1` | `sha256:405c02ef10ef…` |
 | `cloudbeaver-config` | `python:3.15.2-alpine` | `sha256:0f9552bb2871…` |
-| `cloudbeaver-gate` | `nginx:1.31.8-alpine` | `sha256:fed7e14be83c…` |
+| `cloudbeaver-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 
 ## Environment Variables
 

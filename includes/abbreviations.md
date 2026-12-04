@@ -141,7 +141,7 @@
 *[device binding]: group-gate's VPN check: the client's VPN address must be a current device of its provider, owned by the signed-in person
 *[public set]: What stays on the internet in VPN server mode: the HTTP redirect, VPN UDP ports, VPN control routers, opted-in public links and (with public enrolment) the sign-in and enrolment pages
 *[people role]: The wg service's built-in WireGuard VPN for people (UDP 51820, tunnel 10.213.0.0/22, split tunnel to Portcullis only)
-*[k3s]: A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target (one node)
+*[k3s]: A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)
 *[ServiceLB]: k3s's built-in LoadBalancer: it publishes every port of a LoadBalancer Service on the node
 *[PSA]: Pod Security Admission: Kubernetes's built-in pod security levels (privileged, baseline, restricted) per namespace
 *[PVC]: PersistentVolumeClaim: a Kubernetes volume; Portcullis's take their owner, group and mode from annotations
@@ -176,10 +176,21 @@
 *[worker server]: A machine that runs app instances for the primary Portcullis server: only its agent and socket proxy, reached over the link tunnel it dials out
 *[worker servers]: Machines that run app instances for the primary Portcullis server: only their agent and socket proxy, reached over the link tunnel they dial out
 *[link role]: The third role of the wg service: the WireGuard server worker servers dial out to (UDP 51821, subnet 10.214.0.0/24)
-*[join code]: A one-time secret (pcj1.…) from Settings → Servers that ./portcullis worker join takes on stdin; valid 15 minutes, shown once
+*[join code]: A one-time secret from Settings → Servers, valid 15 minutes, shown once: pcj1.… for ./portcullis worker join (stdin), pcj2.… for a cluster node's join.sh (pasted when asked)
 *[primary-only]: A template that can't run on a worker server (core volumes, TCP/UDP routers, AI, VPN providers, per-person secrets, …)
 *[portcullis-agent]: The worker server's agent: serves the Hub's narrow API inside its own WireGuard tunnel and drives the engine through socket-proxy-agent
 *[socket-proxy-agent]: The worker server's socket proxy: the only container there that mounts the engine socket, shared with the agent alone
 *[mail slot]: The one place a mail server plugs into Portcullis: core's certificate, TLSA, networks and volumes plus the Hub's provider API client; open while PORTCULLIS_MAIL=on
 *[mail provider]: The app instance wired into the mail slot (a Marketplace template with a mail: block, e.g. Stalwart); only the wired instance gets the slot's ports, secrets and certificate
 *[mail providers]: App instances that can be wired into the mail slot (Marketplace templates with a mail: block, e.g. Stalwart); at most one is wired at a time
+*[CNPG]: CloudNativePG: the Kubernetes operator that runs Portcullis's Postgres (one instance, or a primary with synchronous standbys in HA)
+*[SNR]: Self Node Remediation (medik8s): resets an unhealthy node through its watchdog so its stateful pods can move safely (fencing)
+*[NHC]: Node Healthcheck Operator (medik8s): installed with Self Node Remediation; Portcullis's nodeadm opens the remediations itself
+*[PDB]: PodDisruptionBudget: how many pods of a set may be down at once; a drain respects it
+*[N−1]: The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node
+*[nodeadm]: Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token
+*[nodeagent]: portcullis-nodeagent: the host service on every cluster node (the mesh, probes, k3s install), reached over pcmesh with mTLS
+*[pcmesh]: The node mesh: kernel WireGuard between cluster nodes, UDP 51830, subnet 10.215.0.0/24
+*[front door]: The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate
+*[T_fence]: The fencing safe time, 150 s: after it a lost node is taken as reset and its volumes may move
+*[Longhorn]: The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes

@@ -871,8 +871,14 @@ policies and NetworkPolicies take their place. The full rules are in
   NetworkPolicies, pods without `patch` or `update`, `pods/log`,
   `pods/exec` `create` only, events, read-only pod metrics — never node
   stats) and one in `portcullis-edge`
-  (IngressRoutes, Middlewares and Services only). There is nothing in the core
-  namespace and nothing cluster-scoped. The Hub checks at start, every
+  (IngressRoutes, Middlewares and Services only). In the core namespace
+  its Role `portcullis-hub-core` holds only: `get` / `update` on the named
+  published documents (`pub-*`, never create, delete, list or patch), `get`
+  on `frontdoor-status`, `portcullis-cluster-addresses` and
+  `portcullis-backup-status`, its Lease `portcullis-hub`, `pods` `list` and
+  `pods/exec` `create` (narrowed by the admission policy
+  `portcullis-core-exec` to the `hub rev` check on the reader pods). No
+  Secret but `pub-mcp-credentials`, and nothing cluster-scoped. The Hub checks at start, every
   60 s and before every deploy that it holds exactly these rules, and
   refuses every runtime operation (`503`) while it holds more or less.
 - **Admission policies limit what RBAC can't.** RBAC lets the Hub create a
@@ -974,6 +980,413 @@ policies and NetworkPolicies take their place. The full rules are in
   administrators' addresses. `status` and the doctor warn when either
   answers on the public address.
 
+- **Proxy trust and host-network pods (high availability).** Keycloak and
+  Grafana trust proxy headers from the pod CIDR, which in HA is how
+  Traefik's pods reach them. A pod with `hostNetwork` in a privileged
+  namespace (Longhorn's, the fencing operators') on the same node also
+  arrives from inside the pod CIDR (from `cni0`), so it would be trusted
+  too. Such a pod is already root-equivalent on its node, and no ordinary
+  pod has that route: apps can't use the host network, and Traefik itself
+  runs in the pod network.
+
+### nodeadm (high availability)
+
+`nodeadm` enrols and removes cluster nodes
+([contract §20.2](../guides/integration-contracts.md#202-the-nodeadm-api)).
+It is the only holder of the k3s server and agent tokens, and the only
+Portcullis component with cluster-scoped rights besides the CLI (the
+installed operators — Longhorn's manager, Self Node Remediation,
+cert-manager, CloudNativePG — keep their upstream roles).
+
+**nodeadm is cluster-admin-equivalent.** The k3s server token it holds can
+fetch the cluster's bootstrap data, which includes the etcd and CA keys.
+Whoever controls nodeadm can therefore take over the whole cluster. The
+rules below (no etcd mount, no admission rights, PSA `restricted`) reduce
+its exposure, but they are **not a boundary** against a compromised
+nodeadm. Treat it like the CLI's own credentials.
+
+- **No etcd credential.** It runs in its own namespace
+  `portcullis-nodeadm` under PSA `restricted`, as uid 10010, with no
+  hostPath. An etcd member is removed by a surviving server's nodeagent,
+  and only for a node that is already listed `removed`.
+- **No admission rights.** It can't write any admission policy, binding
+  or params ConfigMap. Only the CLI's `kube params-sync` writes them.
+- **Rate limits.** Its public `/node/…` paths are rate-limited per source
+  and overall, before any work.
+- **Material once.** A node gets its k3s material once per enrolment.
+- **Revoke and a running kubelet.** A revoke removes the node object, the
+  etcd member, the node's certificate and its bootstrap tokens, and
+  rotates the cluster token. It can't stop a machine that is still
+  running: if its kubelet registers the node again, the HA page shows
+  "node <id> was removed but registered again (its kubelet still runs):
+  revoke it again and reinstall that machine". Do both, or power the
+  machine off first.
+- **A compromised server holds more than its tokens.** A k3s server
+  node keeps the etcd peer certificates and the cluster CA keys on its own
+  disk. Revoking it and rotating the token cut its API access and its
+  joins, but they don't revoke those keys. Full recovery from a
+  compromised server needs a CA rotation, `k3s certificate rotate-ca`,
+  run by hand: it isn't automated in this version.
+- **A revoke cuts the node off the mesh without the Hub.** Once the
+  surviving servers run with the new token, nodeadm itself has every
+  other node's nodeagent drop the revoked node's WireGuard peers: its
+  `pcmesh` key (refused in every later mesh plan from then on) and its
+  flannel `flannel-wg` peers, found by its pod network (flannel's keys
+  change at every restart): the pod network the storage replicas talk
+  over. Only nodeadm's certificate may ask for that. The Hub may have run
+  on the revoked node; it follows nodeadm when it is back. A revoked
+  node's pods are deleted and its volumes detached only after nodeadm has
+  seen it cut off for 150 s in a row on every Ready node: NotReady, its
+  lease stale, and no peer or handshake for it on either WireGuard device.
+  An out-of-service taint already on the revoked node is no proof. The
+  revoked node's addresses and keys come from nodeadm's own records,
+  never from what the node reports about itself, and a value that is
+  another node's is never sent: a revoke can't drop a survivor's peer.
+- **nodeadm can choose the Postgres primary.** Its Role in `cnpg-system`
+  allows `patch` on `clusters/status` of `portcullis-pg` only, so it can
+  set the Cluster's `targetPrimary`: when a revoke's target holds the
+  primary, it asks CNPG for a switchover to a standby on another node.
+  It asks only from a settled Cluster (`targetPrimary` equal to
+  `currentPrimary`, the phase `Cluster in healthy state`), only for a
+  Ready pod labelled `cnpg.io/instanceRole=replica`, with the same status
+  fields as `kubectl cnpg promote` and the Cluster's resourceVersion as a
+  precondition. It never overrides a switchover or failover already in
+  progress, it only waits on it. Whoever controls nodeadm already
+  controls the cluster (above), so this adds no new power over the data.
+  It does let nodeadm decide where writes go.
+- **Postgres never stops writing for want of a standby** (HA). One
+  synchronous standby, `dataDurability: preferred`: while a standby
+  streams, every commit waits for it, so one failure loses nothing; with
+  none left (a lost server and a reboot) the primary goes on alone, and a
+  commit made then can be lost if the primary dies too before a standby
+  catches up. `ha status` says `Degraded` and doctor warns
+  (`pg_not_synchronous`) for as long as that lasts. With `required`
+  instead, that state stopped every write (and sign-in with them).
+- **Who can delete a volume claim.** None of the chart's identities may
+  delete a claim of the core namespace: `./portcullis ha repair-replicas`
+  does, with the CLI's own credentials, after a typed confirmation (also a
+  Postgres instance's claim in `cnpg-system` whose server the API no
+  longer lists: never the primary, only with the primary and another
+  instance ready, one at a time).
+  Longhorn's manager can (its cluster-wide role keeps upstream's rights on
+  claims and volumes): it is trusted storage infrastructure that already
+  holds every replica. `tests/k8s_hardening.py` pins the exact list.
+- **A revoke without etcd quorum parks.** The security steps run at once:
+  the certificate is revoked, the bootstrap tokens are deleted, and the
+  server token is rotated and given to the reachable servers.
+  The Node object and the etcd member stay until etcd has a healthy
+  majority again. **A parked server is not fully cut off**: it stays an
+  etcd member until quorum returns, so it can still read the cluster's
+  data through etcd. Once quorum is back the revoke removes the member,
+  rotates the token a second time and finishes by itself. The HA page
+  shows it as parked. Treat a compromised server as needing
+  `k3s certificate rotate-ca` (above).
+
+### The Hub's write fence (high availability)
+
+The Hub writes only while it holds the Lease `portcullis-hub`. The
+contract's §20.5 has the timings.
+
+- **Standing by is final.** Once the Hub's last successful renewal is
+  10 s old, it stops writing for good. Its background work stops at once,
+  every write answers `503`, and 15 s later the process exits so a
+  restart re-reads the state. A renewal that still succeeds later never
+  reopens the fence.
+
+- **Restarts back off.** The kubelet restarts the Hub with its usual
+  back-off: 10 s, 20 s, 40 s and so on, up to 5 min. A few API-server
+  outages in a row can keep the Hub down for minutes after the API is
+  back. The back-off resets after 10 minutes without a restart.
+
+### Keycloak's cluster (high availability)
+
+Keycloak's replicas form one Infinispan cluster over JGroups on 7800 (and
+57800, failure detection by socket), between Keycloak pods only (the
+NetworkPolicies `keycloak` and `keycloak-cluster`). They find each other with
+DNS_PING, Keycloak's documented Kubernetes discovery: the headless Service
+`keycloak-discovery` lists every Keycloak pod, not-ready ones too, on 7800
+only (Traefik uses `keycloak-pods`, ready ones only). In HA Keycloak reads
+`conf/portcullis-cache/cache-ispn.xml` (the chart's ConfigMap
+`keycloak-cache`, read-only; `--cache-stack=portcullis-kubernetes`):
+Keycloak's own cache settings on the stack `portcullis-kubernetes`, which
+extends Infinispan's built-in `kubernetes` stack and changes only the
+failure detection — heartbeats every 2 s, a member suspected after 8 s, the
+suspicion verified for 2 s — so a lost member is dropped in about 10 s.
+The cluster traffic carries sessions and tokens, so it is **mutually
+authenticated and encrypted** (`--cache-embedded-mtls-enabled=true`, ruling
+R36-22c): Keycloak's JGroups mTLS, whose certificate Keycloak generates and
+keeps in its database (rotated; no keystore file); a peer without it is
+refused. `tests/k8s_hardening.py` pins all of it with mutations; the k3d
+job checks one cluster view of every replica, "JGroups Encryption enabled
+(mTLS)" in each, and that a replica's JGroups port refuses a plain TCP
+peer, a TLS peer without a client certificate and one with a self-signed
+certificate (ruling R36-22b, R36-22c). Without HA there is one Keycloak and
+none of it.
+
+### The rebalancer (high availability)
+
+The descheduler moves core replicas back after a node returns
+([HA → Rebalancing](high-availability.md#rebalancing-after-a-node-comes-back)).
+It is the one component besides the CLI that can end a core pod, so it is
+held tight:
+
+- **Image.** The official `registry.k8s.io/descheduler/descheduler`
+  v0.37.0 by digest (`images.descheduler`); its gate is the Hub's own
+  binary (`hub descheduler-gate`), copied in by the init container
+  `portcullis-bin` (`hub seed-self`, the Hub's image by digest).
+- **What it does.** One profile: `RemovePodsViolatingTopologySpreadConstraint`
+  only, over the core namespace only, with the Default Evictor's `nodeFit`
+  (and `topologyBalanceNodeFit`), `minReplicas: 2` and pods with a volume
+  claim protected. The policy is the chart's ConfigMap `descheduler-policy`.
+- **When.** A CronJob every 3 minutes (concurrency Forbid, one try, 150 s
+  at most, one finished run of each kind kept). Its container runs
+  `hub descheduler-gate --selector=portcullis.io/site=main -- /bin/descheduler …`:
+  any node of the primary site not Ready → one "skipped" line and exit 0
+  (the descheduler never starts); every one Ready → the descheduler, whose
+  own exit status is the run's (ruling R36-21).
+- **Rights.** ServiceAccount `descheduler`: a ClusterRole of reads only
+  (nodes, namespaces, pods, persistentvolumeclaims, priorityclasses,
+  poddisruptionbudgets: get / list / watch; nothing else, no events or
+  leases) and a Role in the core namespace with `create pods/eviction`
+  alone. Evictions go through the Eviction API, so every disruption budget
+  holds. No Secret access.
+- **Network.** Its NetworkPolicy admits nothing in and lets it reach only
+  the API servers.
+- **Pod shape.** The admission policy `portcullis-core-descheduler`
+  (binding `portcullis-core-guard-descheduler`, core namespace): a pod that
+  runs as `descheduler` or carries its component label must be exactly the
+  chart's pod (both images from the admission params, the commands and
+  commands, no environment, ports, probes or hooks, volumes only the policy
+  ConfigMap, the emptyDirs `tmp` and `portcullis-bin` and the API token;
+  the init container exactly `hub seed-self /portcullis-bin` of the Hub's
+  image). Nothing else can borrow its
+  eviction right. `tests/k8s_hardening.py` pins the render (objects, policy,
+  RBAC, network) with mutations; `tests/ha_admission_vectors.json` holds the
+  refused shapes, tried live by `e2e-ha-admission.sh`.
+- **Without HA** none of it is rendered.
+
+### The front door and the added domains (high availability)
+
+The front door alone holds the main domain's DNS credentials; the domains
+service writes each added domain's address set from the front door's
+`frontdoor-status` with that domain's own credentials. The contract's
+§12.4 and §20.8 have the rules.
+
+- **Who may write `frontdoor-status`.** RBAC gives `update` to the front
+  door's ServiceAccount, and the admission policy
+  `portcullis-frontdoor-status` narrows it: only that ServiceAccount (by
+  `UPDATE`, as the pod its token is bound to — the document's `leader` must
+  be that pod) and the CLI may write it. Another ServiceAccount, or an
+  operator with cluster-wide ConfigMap rights (Longhorn's), is refused.
+- **What the domains service trusts.** A document whose two `leader`
+  values disagree, that is older than one seen before, that is more than
+  120 s old, or that names an address that isn't an active node's public
+  address in `portcullis-cluster-addresses` changes nothing: the last good
+  set stays and the plan says why. So even the front door's own identity
+  can point an added domain only at the cluster's nodes.
+- **What the domains service may delete.** Only address records it wrote:
+  a record of the zone in use whose value is live and, on Porkbun and
+  Hetzner, whose provider record ID is still the one it wrote. A foreign
+  record (one it didn't write, one re-created by someone else, one written
+  before the domain's credentials were replaced) is never deleted: it is
+  kept and named in the domain's DNS plan. Nor does it ever delete the
+  last address of a type.
+- **No Lease for the domains service.** It is one replica (Recreate, its
+  RWO volume); each provider write is bounded to 30 s.
+- **Residual.** A provider without record IDs (Cloudflare, Route 53,
+  DigitalOcean, Hetzner Cloud) can't tell a record it wrote from an
+  identical one someone else put back between two of its reads; the
+  follower then may delete that copy when the front door drops the address.
+
+### The main domain's certificate in high availability
+
+Several Traefik replicas can't share Traefik's ACME resolver (each would
+register its own account and break the CAA `accounturi` pin), so in HA the
+front door orders the main domain's certificate with its **own** ACME
+account, never the added-domains one (contract §12.4, §20.8).
+
+- **Where the keys live.** The ACME account keys: the Secret
+  `frontdoor-acme` (one key per CA, `frontdoor-<CA host>-<hash>`: an
+  `ACME_STAGING` flip never overwrites the account the CAA pins; another
+  CA's account under a key is refused), mounted by nobody and read through
+  the API only by the front door's Role (`get` / `update` by name). The
+  certificate and its private key: `frontdoor-cert`, written by the front
+  door the same way and mounted read-only (`tls.crt`, `tls.key` only) by
+  the domains service alone, which serves it to every Traefik replica over
+  its mTLS HTTP provider after `servableHA` (exactly `<d>` and `*.<d>`, the
+  key its own, valid now, never `MAIL_HOSTNAME`). The Hub's core Role has no
+  access to either; Traefik never reads them (its namespace is
+  `portcullis-ingress`). Both are kept on `helm uninstall`
+  (`helm.sh/resource-policy: keep`): losing the account the CAA pins would
+  need a new account switch.
+- **Who orders.** Only the Lease holder registers, orders and writes;
+  the challenge TXT goes only to `_acme-challenge.<d>`, each provider call
+  under the fence. A first certificate of an account is ordered only when
+  `./portcullis` asks, after the CAA has been relaxed and every cache of
+  the old pin has expired (relax → settle → issue → re-pin); the leader
+  renews only a certificate of its current account on its own.
+- **The control listener.** `127.0.0.1:8091` inside the front door's pod,
+  reached only by `kubectl exec` with the CLI's identity (the
+  `portcullis-core-exec` policy refuses the Hub there).
+- **Egress.** Public 443 (the provider's API, the CA) and public 53 (lego
+  asks the zone's authoritative nameservers); nothing in the cluster but
+  its own paths.
+- **Residuals.** lego has no context: an order runs on after the Lease
+  is lost, but its challenge writes are refused (fenced), so it fails. A
+  challenge value whose delete was cut off by the fence stays at
+  `_acme-challenge.<d>` (harmless; never another name). Before the first
+  account switch in HA no main-domain certificate is served at all (the
+  conversion, plan Task 31, runs the switch before Traefik moves). An
+  intentionally emptied `frontdoor-cert` is still served by the domains
+  service from memory until that certificate expires or its pod restarts
+  (the last-good rule that bridges a torn read).
+- **Certificate slots.** `frontdoor-cert` keeps one certificate per CA;
+  the served pair is the active CA's once it holds one, so after a flip
+  back the served certificate is again the one that CA renews.
+- **Backups.** A core backup holds both Secrets as `frontdoor.age`,
+  age-encrypted to `secrets/domains/age.key` (like `store.age`) inside a
+  domains-image helper pod: the data never touches the disk in clear and
+  never argv; a restore puts them back after the release, so a fresh
+  cluster serves the certificate and holds the account the CAA pins. The
+  front-door step is skipped only when neither Secret exists; any other
+  answer fails the backup.
+- **The flip.** `config apply` relaxes and settles before anything of
+  the front door changes, runs under the CLI lock, and the chart (not a
+  patch) moves the front door onto the new CA at the next `up`.
+
+### Cluster DNS on edge nodes (high availability)
+
+Every node outside `main`, and every small node at `main`, runs a CoreDNS
+of the DaemonSet `portcullis-dns-small` (k3s's own CoreDNS runs only on
+`main`'s other nodes): an edge pod's lookups stay on its node. The pod is
+restricted (non-root, read-only root, drop ALL plus `NET_BIND_SERVICE` for
+port 53, RuntimeDefault, ConfigMap volumes only) and runs as its own
+ServiceAccount `portcullis-dns`, which may only list and watch Services,
+EndpointSlices and Namespaces — what CoreDNS's kubernetes plugin reads
+with k3s's Corefile — never Pods or Endpoints, so a compromised edge node
+can't read the cluster's pod specs through it. `tests/k8s_hardening.py`
+holds the shape, the placement and the exact rules.
+
+### The kubelet on agent nodes (high availability)
+
+Agents join with `--bind-address=<mesh ip>` (the nodeagent refuses a join
+without it): their kubelet (port 10250) listens on the node mesh address
+only, and k3s's agent tunnel reaches it there, so `kubectl logs`, `exec`
+and `port-forward` work on agents. A socket bound to the mesh address is
+not yet "reachable over the mesh only": under Linux's weak host model a
+LAN / VPC neighbour can route a packet for that address through the
+uplink. So every node keeps the chain `PORTCULLIS-MESH-IN`, jumped from
+INPUT (k3s's own INPUT chains go first, and they accept only marked pod
+traffic, NodePorts and load-balancer ports): a packet to the mesh address
+on 10250 (and, on a server, 6443, 2379 and 2380) is dropped unless it
+arrives on `pcmesh`, loopback or the node's pod bridge `cni0` (another
+node's pods arrive over `pcmesh`). The nodeagent keeps it
+on every node; on the first node the CLI's `pcmesh` config builds the same
+chain at every `wg-quick up` (`tests/fixtures/mesh-input-rules.txt`, the
+list both hold to). The kubelet's own authentication (no anonymous access,
+webhook authorisation) still applies behind it.
+
+### Namespaces, operators and fencing (high availability)
+
+High availability ([High Availability](high-availability.md)) adds these
+namespaces, each default-deny plus its operator's documented flows:
+
+| Namespace | Holds | Pod security (PSA enforce) |
+|-----------|-------|----------------------------|
+| `portcullis-ingress` | only Traefik's DaemonSet pods (`hostPort` 80/443), judged by the admission policy `portcullis-ingress-pods` | `privileged` |
+| `portcullis-nodeadm` | `nodeadm` | `restricted` |
+| `cnpg-system` | the CloudNativePG operator, the Cluster `portcullis-pg` and its barman-cloud backup plugin | `restricted` |
+| `cert-manager` | cert-manager, scoped to `cnpg-system` (only the backup plugin's certificates; no ClusterIssuer, no ACME) | `restricted` |
+| `longhorn-system` | Longhorn (HA only) | `privileged` |
+| `portcullis-fencing` | Self Node Remediation and the Node Healthcheck Operator | `privileged` |
+| `portcullis-ha-probe` | the CLI's host probes (no network, the host's `/` read-only, pinned by `portcullis-ha-probe-pods`) | `privileged` |
+
+The external-snapshotter controller runs in `kube-system`, its leader
+election narrowed to its one Lease. A pod in a privileged namespace with
+`hostNetwork` is root-equivalent on its node (see "Proxy trust and
+host-network pods" above).
+
+- **Mesh-only listeners.** etcd (2379, 2380), the API server and k3s's
+  supervisor (6443) and the kubelet (10250) listen on the node's `pcmesh`
+  address only (etcd also on loopback), and the chain `PORTCULLIS-MESH-IN`
+  drops anything for those ports that doesn't arrive on `pcmesh`,
+  loopback or the pod bridge. The nodeagent serves only
+  `https://<mesh ip>:7443` (TLS 1.3, a client certificate from `pki_node`
+  required, a fixed list of operations, no exec) and its UDP echo on
+  `<mesh ip>:7444`. Gateways forward `pcmesh` to `pcmesh` only, in the chain
+  `PORTCULLIS-MESH`; every other node drops forwarded mesh traffic. Every
+  core pod's internet egress excludes the mesh `10.215.0.0/24`.
+- **The front door's credentials.** In HA the front door is the only holder
+  of the main domain's DNS credentials: the Secret `frontdoor-env`, mounted
+  by its pod alone; Traefik's ACME resolver is off. It writes only the main
+  domain's address set, its CAA and `_acme-challenge.<d>`, only while it
+  holds its Lease, and it has no API but health and metrics. Porkbun's API
+  keys can change every domain of the account; the HA page says so.
+- **nodeadm and the out-of-service taint.** The admission policy
+  `portcullis-removed-nodes` lets nodeadm's ServiceAccount put exactly
+  `node.kubernetes.io/out-of-service=nodeshutdown:NoExecute`, only on a node
+  it lists as removed, never lift it, and change no other taint but its own
+  `portcullis.io/small` and `nodeadm.portcullis/unlabelled`. Without the
+  policy's params ConfigMap every node write of nodeadm's is refused (fail
+  closed).
+- **Fencing residuals (accepted).** Self Node Remediation's manager
+  ServiceAccount can fence any node: it may put the out-of-service taint (by
+  design) and writes the remediation status; its pods run on non-small
+  nodes at `main`. A node can lengthen its own fencing
+  (`self-node-remediation.medik8s.io/watchdog-timeout`) or skip it
+  (`is-reboot-capable…=false`) through its own Node's annotations; after
+  nodeadm's 7-minute bound it fences the next node, so two remediations can
+  run at once, one of them that node's; the storm guard (no new
+  remediation while more than half of `main`'s nodes are unhealthy) holds. The labels `remediation.medik8s.io/*` and
+  `nodeadm.portcullis/*` are protected by the node-labels policy. Fencing
+  trusts Longhorn's `volumes.longhorn.io` `status.currentNodeID` to tell
+  whether a small node holds a replicated volume: Longhorn's
+  ServiceAccounts can write it cluster-wide, so they could make a small down
+  node eligible for fencing, which is within Longhorn's trust (it can
+  already detach any volume).
+- **cert-manager's Secrets in `cnpg-system`.** Its controller keeps its
+  Secret rights in `cnpg-system`, where CloudNativePG looks for the backup
+  plugin's TLS Secrets; it has none in the core namespace and can't list
+  Secrets cluster-wide.
+- **The backup plugin and its egress.** The barman-cloud plugin's rights
+  are narrowed to `cnpg-system` and, by name, to the ObjectStore
+  `portcullis-backup` and the Secret `backup-destination` (the admission
+  policy `portcullis-barman-rbac` pins its Role and RoleBinding). The backup
+  pods (Postgres' instances, Longhorn's manager and instance managers) may
+  reach only the destination: its addresses (`/32`, on its port) when they
+  are stable over 5 lookups, or, only with `backup destination set
+  --allow-rotating-addresses` (`PORTCULLIS_BACKUP_ALLOW_ROTATING=true`), any
+  public address on TCP 443, never a private, CGNAT, link-local or cluster
+  range; `status` warns while the wider rule is on. The restore's LLDAP
+  conversion fault hook (`PORTCULLIS_DEV_LLDAP_CONVERT_FAULT`) is refused
+  unless `HUB_DEV=1`.
+- **Who reaches the Sentinels in HA.** The two oauth2-proxies (the only
+  Sentinel clients) use the ClusterIP Service `sessions-sentinel-ready`,
+  which lists ready Sentinels only; the Sentinels find each other through
+  the headless `sessions-sentinel`. `tests/k8s_hardening.py` pins both
+  (ruling R36-16).
+- **The session store in HA.** Two Valkey pods and three Sentinels. Besides
+  the two proxy users above, Valkey has `sessions-repl` (`psync`,
+  `replconf`, `ping` only: the replica's link) and `sessions-admin` (the
+  Sentinels' and the start guard's failover commands only); the Sentinels'
+  `default` user answers only `ping`, `subscribe` and the master / sentinel
+  / replica lookups, with the two proxies' passwords; the internal password
+  (`sessions-repl`'s and `sessions-admin`'s) is
+  `secrets/sessions-ha/internal` (40 characters, 0600). Its SHA-256 is in
+  the ACL `user` lines; Valkey and the Sentinels need it in plaintext, so it
+  is also in the 0600 configs beside it — `masterauth` in `valkey.conf`,
+  `sentinel sentinel-pass` in `sentinel.conf`, `sentinel auth-pass` in
+  `sentinel-monitor.conf` — and so in the Secret `secrets-sessions-ha`, which
+  only the Valkey and Sentinel pods mount, in each Sentinel's own rewritten
+  config on its `/data` volume, and in those pods' environment
+  (`VALKEYCLI_AUTH`, for the start guard and the probes).
+- **Vault in HA.** Three raft voters, no Kubernetes service registration
+  and no ServiceAccount token (Vault has no API access). They join each other
+  only over a TLS-only listener (`:8202`), checked against a private join CA
+  the CLI makes (`secrets/vault-join-tls`, EC P-256, 10 years; the CA key is
+  never synced to the cluster), never over plain HTTP. Raft autopilot drops
+  a dead voter after 10 minutes, never below three.
+
 ## File sharing
 
 The Samba and Time Machine templates enforce hardened SMB3 and trust only the Local networks (§ [File Sharing](file-sharing.md)).
@@ -1074,6 +1487,58 @@ and your router or host firewall.
   `./portcullis keycloak configure`): a removed membership or changed
   attribute in LLDAP is in the user's next token (forward-auth refreshes
   every minute), not held in a cached user until eviction or the daily sync.
+- **An LDAP call never hangs a sign-in.** The federation's connect and read
+  timeouts are 5 s (realm export, enforced by `./portcullis keycloak
+  configure`), and Keycloak's LDAP connection pool drops a connection idle
+  for 10 s (`-Dcom.sun.jndi.ldap.connect.pool.timeout=10000` in its
+  `JAVA_OPTS_APPEND`; short, so a connection whose bind LLDAP failed late
+  after a Postgres failover doesn't linger; 5 s cost +394 ms on a sign-in
+  after an idle spell). Without them, a pooled connection to an LLDAP whose
+  machine was reset (no connection close) hung a token request for 21 s
+  (HA test, Task 33 part B); e2e-ha-k3d's `ha_ldap_node_cut` signs in once,
+  without a retry, after an LLDAP pod's node is cut.
+- **An LLDAP pod is Ready only while its database answers** (Kubernetes).
+  Its readiness probe logs in to LLDAP's own `/auth/simple/login` on
+  127.0.0.1 as `portcullis-readiness-none`, a user that never exists
+  (enroll refuses to invite the name), with a fixed dummy password: no
+  account, no secret, no admin credential (`tests/k8s_parity.py` holds the
+  script to exactly that). It is ready only on a 401 within 3 s (every
+  5 s, unready after 2 failures), which LLDAP gives only after its database
+  lookup, so a pod whose Postgres pool is stuck after a failover leaves the
+  Service. Readiness only: liveness stays `lldap healthcheck` (no
+  database), so a database blip never restarts LLDAP. It writes no row.
+  **Expected log lines:** LLDAP logs `ERROR … Authentication error for user
+  "portcullis-readiness-none"` every 5 s per LLDAP pod: that is this probe,
+  not an attack (no such user exists; the period stays 5 s).
+  **Known limit (accepted for now):** an LLDAP administrator can create a
+  user named `portcullis-readiness-none` (enroll refuses only invites for
+  it). With any other password the probe still gets its 401; with the
+  probe's dummy password every LLDAP pod turns unready and sign-in stops.
+  Follow-up: a doctor / Hub check that flags the user when it exists.
+- **The HA forwardAuth loopback is local to Traefik.** In HA the
+  forwardAuth middlewares call `127.0.0.1:8471`–`8473` in the same Traefik
+  pod (so they get a bounded transport: a node loss no longer hangs auth
+  requests for 30 s). Those entrypoints listen on 127.0.0.1 only, are in no
+  container port, hostPort, Service or NetworkPolicy, trust forwarded
+  headers from 127.0.0.1/32 only and append nothing to X-Forwarded-For: the
+  auth services see the same request as before, and a timed-out auth leg is
+  denied (504). The public entrypoints' header strips are unchanged.
+  Contract §20 "Traefik's connections in HA"; CI's
+  `.github/ci/traefik-authloop.sh` and e2e-ha-k3d's HA phase test it.
+- **An LDAP outage never signs anyone out, and never signs anyone in.**
+  While Keycloak can't read a person from LLDAP (LLDAP or its Postgres
+  restarting or failing over: an upgrade, a node lost), the Keycloak
+  extension keeps the SSO cookie and the session, answers a sign-in with
+  a "temporarily unavailable" page (503) and a token refresh with a
+  retryable `temporarily_unavailable` (503, never `invalid_grant`, which
+  oauth2-proxy treats as final). Stock Keycloak reads such a person as
+  disabled and expires the SSO cookie, so a few seconds of outage signed
+  every active browser out for good (Task 33 part B). A browser keeps
+  working on its current tokens (≤ 5 min after its last refresh), and once
+  LLDAP answers the normal checks run: a person deleted in LLDAP is refused
+  and signed out as before. Contract §8.1 "The user directory unavailable";
+  e2e-ha-k3d's `ha_directory_outage` and the extension's smoke step
+  `directory outage`.
 - **Identity is the LLDAP username, never the email.** LLDAP lets users edit
   their own mail, including to someone else's address. So:
     - Keycloak's LDAP federation does not trust it (`trustEmail=false`, tokens carry `email_verified=false`).

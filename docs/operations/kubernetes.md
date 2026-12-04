@@ -1,17 +1,27 @@
 # Kubernetes
 
 !!! warning "EXPERIMENTAL"
-    Kubernetes support is experimental. It is tested in CI on one pinned
-    k3s release, on a single node, and it can change without notice. Few
+    Kubernetes support is experimental. It is tested in CI on pinned k3s
+    releases, on one node and on multi-node clusters, and it can change
+    without notice. Few
     marketplace apps run on it yet ([Apps on Kubernetes](#apps-on-kubernetes)).
     For a production install, use rootful Docker or
     [rootless Podman](rootless-podman.md).
 
-Portcullis can run on a **single-node k3s cluster** instead of a container
-engine. Core runs as the Helm chart `charts/portcullis`, and the Hub deploys
+Portcullis can run on **k3s** instead of a container engine. Core runs as the Helm chart `charts/portcullis`, and the Hub deploys
 app instances as Kubernetes objects. Templates don't change: the Hub
 translates each instance's compose project into Deployments, Services,
 PVCs, NetworkPolicies and Traefik objects.
+
+There are two ways in:
+
+- **`init` installs k3s** (the default, and the only way to more nodes):
+  `./portcullis init --runtime kubernetes` on a Linux host makes that host
+  the cluster's first node. It installs the node mesh `pcmesh` and the
+  pinned k3s with embedded etcd on it, so you can add nodes later and turn
+  on [high availability](high-availability.md) without reinstalling.
+- **An existing cluster** named with `--kube-context <ctx>`. It stays a
+  single node: adding nodes needs a cluster `init` installed.
 
 The runtime is chosen once by `./portcullis init --runtime kubernetes` and
 kept in `.env` as `CONTAINER_RUNTIME=kubernetes`. It is never detected and
@@ -40,13 +50,13 @@ same name without them stops `init`.
 
 ## Requirements
 
-- **One k3s node**, Kubernetes **1.33 or later**, the first release with
+- **k3s**, Kubernetes **1.33 or later**, the first release with
   `supplementalGroupsPolicy` on by default (host-path pods need it, below;
   an older cluster is refused: `Portcullis needs >= 1.33
   (supplementalGroupsPolicy Strict for host-folder pods)`). CI runs `v1.37.2+k3s1`,
   the default; the oldest supported line is pinned at `v1.33.13+k3s2`.
-  Both are tested. Another
-  distribution only gets a warning ("should work, not CI-tested"), but the
+  Both are tested; `init` installs `v1.37.2+k3s1`. Another
+  distribution (with `--kube-context`) only gets a warning ("should work, not CI-tested"), but the
   checks below assume k3s's flags and ServiceLB.
 - **IPv4 single-stack**, with one pod CIDR and one service CIDR. Dual-stack
   and IPv6 clusters are refused.
@@ -57,15 +67,63 @@ same name without them stops `init`.
   (containerd#14485, k3s#13625). Portcullis refuses such a host; see
   [Troubleshooting](#postgres-never-starts-apparmor-stacking) for the two
   ways out.
-- On the node, for the operator: `kubectl`, `helm`, `jq` and `curl`. The
-  CLI runs on the node itself: it compares the node's local addresses with
-  the public one.
+- On the node, for the operator: `kubectl`, `helm`, `jq` and `curl` (k3s's
+  installer adds `kubectl`). The CLI runs on the node itself (the first
+  node, with `init`'s k3s): it compares the node's local addresses with the
+  public one.
 - **Off-host backups:** the host's `restic`, version 0.19.1 or later
   ([Backups](backups.md#kubernetes)).
 - **Local images only** (`PORTCULLIS_KUBE_IMAGES=local`, for development):
   `docker` or `podman` to build, and `sudo` for `k3s ctr images import`.
 
 ## Host preparation
+
+### When `init` installs k3s
+
+Nothing to install by hand but `helm`, `jq` and `curl`. Before it changes
+anything, `init` checks the host and refuses while one of these fails,
+listing every failure under `this host can't become the cluster's first
+node yet:`
+
+- Linux with systemd, root or `sudo`, amd64 or arm64;
+- kernel WireGuard (the node mesh `pcmesh` needs it) and `helm`;
+- the ports TCP 6443, 2379, 2380, 10250 and UDP 51830, 51840 free, and the
+  mesh subnet `10.215.0.0/24` unused on the host;
+- `wireguard-tools`, `open-iscsi` and `nfs-common`, or `apt-get` to install
+  them.
+
+It also warns about what [high availability](high-availability.md#requirements)
+will need: `open-iscsi` and `nfs-common`, a watchdog device
+(`/dev/watchdog`: `modprobe softdog` provides one), and a `/var/lib` on
+ZFS (storage replicas can't use a ZFS dataset). Then it asks **once**,
+naming k3s's version, the mesh and the packages it will install; with
+`--non-interactive` it goes ahead.
+
+It then installs, in this order:
+
+1. the missing packages (`apt-get`), and starts `iscsid`;
+2. **`pcmesh`**: `/etc/wireguard/pcmesh.conf` (0600) with the first node's
+   address `10.215.0.1/24`, UDP 51830, a private key generated on the host
+   into `/etc/wireguard/pcmesh.key` (0600, never printed), run by
+   `wg-quick@pcmesh`. Its PostUp builds the chain `PORTCULLIS-MESH-IN`
+   ([Security & Hardening](hardening.md#the-kubelet-on-agent-nodes-high-availability));
+3. **k3s** at the pinned version, the install script and the binary each
+   checked against their sha256, the server token generated into
+   `/etc/rancher/k3s/token` (0600, read as `--token-file`), started after
+   `wg-quick@pcmesh`. Its flags: `--cluster-init` (embedded etcd),
+   `--node-name=node-1` (`PORTCULLIS_NODE_NAME`), `--secrets-encryption`,
+   `--disable=traefik`, `--kubelet-arg=pod-max-pids=1024`, flannel's
+   `wireguard-native` backend inside `pcmesh` on UDP 51840, and every
+   listener (the API server, etcd, the kubelet) on the mesh address;
+4. the node's labels (class, site `main`, ingress, storage unless small);
+5. the kubeconfig `secrets/kube/kubeconfig` (0600), context `portcullis`,
+   which every later command uses.
+
+A half-finished install of `init`'s own (its `pcmesh` and k3s) is resumed by
+running `init` again. Anything else already on those ports is refused with
+the commands that remove it.
+
+### An existing cluster (`--kube-context`)
 
 Install k3s with these server flags:
 
@@ -106,16 +164,19 @@ Portcullis never changes a firewall.
 
 ```bash
 git clone https://github.com/porelli/portcullis.git && cd portcullis
+./portcullis init --runtime kubernetes --domain example.com
+# or, on an existing cluster:
 ./portcullis init --runtime kubernetes --kube-context default --domain example.com
 ```
 
-`--kube-context` is required. The CLI never uses the current context:
-every `kubectl` and `helm` call names `PORTCULLIS_KUBE_CONTEXT`. `init`
-detects the cluster's networks and writes these keys into `.env`:
+The CLI never uses the current context: every `kubectl` and `helm` call
+names `PORTCULLIS_KUBE_CONTEXT` (`portcullis` when `init` installed k3s).
+`init` detects the cluster's networks and writes these keys into `.env`:
 
 | Key | Value |
 |-----|-------|
-| `PORTCULLIS_KUBE_CONTEXT` | the context you named |
+| `PORTCULLIS_KUBE_CONTEXT` | the context you named, or `portcullis` |
+| `PORTCULLIS_K3S_VERSION` | only when `init` installed k3s: its pinned version |
 | `PORTCULLIS_NAMESPACE`, `PORTCULLIS_APPS_NAMESPACE` | `portcullis`, `portcullis-apps` |
 | `PORTCULLIS_POD_CIDR`, `PORTCULLIS_SERVICE_CIDR`, `PORTCULLIS_KUBE_API_ENDPOINTS` | detected. Every later command checks them against the cluster and refuses a different network, naming both values |
 | `PORTCULLIS_KUBE_INSTALL_ID` | a new UUID: the namespaces' owner |
@@ -134,6 +195,8 @@ They check:
 - IPv4 single-stack with one pod CIDR and one service CIDR, the same as `.env`;
 - the three fixed ClusterIPs are inside the static band and not taken by another Service (a Services list it can't read fails);
 - the four namespaces are absent or this install's;
+- on a multi-node cluster, every k3s server's node-args and every node's
+  `podPidsLimit`;
 - AppArmor: `kernel.apparmor_restrict_unprivileged_unconfined` isn't `1`
   while AppArmor is on and containerd's profile is loaded
   ([Troubleshooting](#postgres-never-starts-apparmor-stacking)). This is
@@ -190,8 +253,8 @@ The commands are the same as on Docker:
   ConfigMaps, re-runs the cluster setup and the NetworkPolicy probe, and
   runs `helm upgrade --install --wait` (up to 10 minutes). Then it writes
   the **cluster check** the Hub reads (the ConfigMap
-  `portcullis-cluster-check`: the apps namespace's PSA labels and the six
-  admission bindings).
+  `portcullis-cluster-check`: the apps namespace's PSA labels and the
+  admission bindings: thirteen, listed in the CLI's `KUBE_BINDINGS`).
 - **The cluster check expires.** The Hub refuses every runtime operation
   once the check is more than 24 hours old. `init` installs
   `portcullis-kube-check.timer` (system units, every 6 hours, after
@@ -279,6 +342,24 @@ How the parts of an instance map:
   an instance from its objects' names, so another instance's names could
   otherwise equal this one's.
 
+## Multi-node
+
+On a cluster `init` installed, more machines join as **cluster nodes**:
+**Settings → Servers → Add a cluster node** in the Hub, or
+`./portcullis node add <id>` on the first node, then a one-liner on the new
+machine with a single-use join code. The Hub suggests whether each joins as a
+k3s server or an agent. Every node talks to the others only over
+`pcmesh`, across NAT if it must. Adding nodes doesn't make anything highly
+available by itself: that is `./portcullis ha enable`, once there are three
+servers. Both are on [High Availability](high-availability.md#adding-nodes).
+
+On Kubernetes, **Settings → Servers** manages cluster nodes, not worker
+servers: Docker workers ([Multiple servers](servers.md)) can't join a
+Kubernetes cluster.
+
+Each app instance's **Availability** tab sets its priority and where it
+runs ([Hub → Availability](hub.md#availability-kubernetes)).
+
 ## Usage on Kubernetes
 
 The Hub's [Usage](hub.md#usage) page reads each app container's CPU and
@@ -289,7 +370,7 @@ node-level access the Hub is never given. Without metrics-server the page
 and the doctor say "the cluster has no metrics API (metrics-server)".
 Storage: each volume is measured by a read-only helper pod; writable layers
 and images are not measured. The core services show **not measured on
-Kubernetes yet** (the Hub has no access to the core namespace).
+Kubernetes yet** (the Hub has no metrics access in the core namespace).
 
 ## The cluster guard
 
@@ -298,8 +379,9 @@ every 60 seconds and before every deploy:
 
 1. the in-cluster configuration loads, and the CLI's cluster check says
    `ok` and is at most 24 hours old;
-2. its permissions in the apps and edge namespaces are exactly its two
-   Roles, and it has nothing in the core namespace;
+2. its permissions in the apps, edge and core namespaces are exactly its
+   three Roles (in the core namespace only the published documents, the
+   front door's status, its Lease and the reader check);
 3. the admission self-test: forbidden objects, dry-run, are each rejected
    by their own binding;
 4. its own NetworkPolicy probe: a denied and an allowed connection.
@@ -323,8 +405,8 @@ Docker → Kubernetes):
 
 1. On the old install, take a backup: `./portcullis backup` (or `--offsite`).
 2. Prepare the node as in [Host preparation](#host-preparation), clone core
-   and run `./portcullis init --runtime kubernetes --kube-context <ctx>`
-   with the same domain.
+   and run `./portcullis init --runtime kubernetes` (or with
+   `--kube-context <ctx>` on an existing cluster) with the same domain.
 3. Copy the backup directory over and run
    `./portcullis restore --yes <backup-dir>`, or
    `./portcullis restore --from-offsite`.
@@ -381,7 +463,8 @@ Then run `./portcullis init` (or `up`) again.
   kubeconfig context in `.env`). No Portcullis command deletes those
   namespaces.
 
-- One node, IPv4 only, k3s as the tested distribution.
+- IPv4 only, k3s as the tested distribution. More than one node needs a
+  cluster `init` installed ([Multi-node](#multi-node)).
 - Most marketplace templates are refused today (above).
 - No `extra_hosts`, host networking, host devices, `privileged`, TUN or
   `NET_ADMIN`, replicas above 1, or binds outside the shared-folder roots.

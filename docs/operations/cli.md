@@ -35,7 +35,7 @@ the core checkout: `./portcullis`. There are no other scripts.
   `helm` call names `PORTCULLIS_KUBE_CONTEXT` from `.env`: the current
   context is never used.
 - **One changing command at a time.** `up`, `down`, `upgrade`, `restore`,
-  `backup` and `mail enable|disable|rotate|cert` take an exclusive lock on
+  `backup`, `mail enable|disable|rotate|cert` and `ha enable|repair-replicas` take an exclusive lock on
   `.portcullis.lock` in the checkout (shared with the backup and mail
   timers; `--help` never locks). Another one waits up to
   `PORTCULLIS_LOCK_WAIT` seconds (default 1800), saying "Waiting for another
@@ -57,6 +57,7 @@ the core checkout: `./portcullis`. There are no other scripts.
 | Backups | [`backup`](#backup) | Consistent backup to `backups/` (`--offsite`: also restic, encrypted) |
 | | [`backup verify`](#backup-verify) | `restic check` + restore + sanity checks (or `--local`) |
 | | [`backup schedule`](#backup-schedule) | systemd timer for daily backups |
+| | [`backup destination`](#backup-destination) | Kubernetes: the one S3 backup destination (`set`, `show`, `test`, `unset`) |
 | | [`restore`](#restore) | Restore a local or off-host (`--from-offsite`) backup |
 | Configuration | [`config apply`](#config-apply) | Apply `ACME_STAGING`, rebuild the CA bundle |
 | | [`config init`](#config-init) | Keep your settings in `config/`, a separate git repo |
@@ -104,6 +105,14 @@ the core checkout: `./portcullis`. There are no other scripts.
 | SSH | [`ssh enroll-self`](#ssh-enroll-self) | Enrol this server as a managed SSH host |
 | | [`ssh breakglass-cert`](#ssh-breakglass-cert) | Sign an emergency SSH certificate in Vault when the Hub is down |
 | Kubernetes | [`kube check`](#kube-check) | Refresh the cluster check the Hub reads (`init`'s timer: every 6 h) |
+| | [`kube params-sync`](#kube-params-sync) | Rewrite the admission params from the cluster addresses (its timer: every 30 s) |
+| | [`node add`](#node-add) | A join code for a new cluster node (the code on stdout, once) |
+| | [`node list`](#node-list) | The cluster's nodes, as the Hub lists them |
+| | [`node remove`](#node-remove) | Drain and remove a cluster node (asks for its typed id) |
+| | [`node revoke`](#node-revoke) | Cut a lost or compromised node off now (asks for its typed id) |
+| | [`ha status`](#ha-status) | High availability: the checklist, quorum, nodes and guarantee |
+| | [`ha enable`](#ha-enable) | Turn high availability on (experimental; resumable) |
+| | [`ha repair-replicas`](#ha-repair-replicas) | Remake replicas stuck on a gone server's local volume |
 
 ---
 
@@ -156,9 +165,19 @@ When both answer, Docker wins unless you pass `--runtime podman`. Podman as
 root is refused: only rootless Podman is supported. `--env-only` with no
 `--runtime`, no `CONTAINER_RUNTIME` in the environment and no engine
 answering is refused (`no container engine answers: pass --runtime docker|podman`).
-`kubernetes` is never detected: name it with `--runtime kubernetes` and
-`--kube-context <ctx>` (required; `--kube-context` without
-`--runtime kubernetes` is refused). `init` then detects the cluster's pod
+`kubernetes` is never detected: name it with `--runtime kubernetes`
+(`--kube-context` without `--runtime kubernetes` is refused). With
+`--kube-context <ctx>` it uses that existing cluster. **Without it, this
+Linux host becomes the cluster's first node:** after the host checks and
+one confirmation, `init` installs the node mesh `pcmesh` (10.215.0.1, UDP
+51830) and the pinned k3s with embedded etcd on it (context `portcullis`
+in `secrets/kube/kubeconfig`); the node's class label is suggested from
+its RAM (small below 3.5 GiB) and `PORTCULLIS_PUBLIC_IPV4` (cloud when that
+address is on the host), and `PORTCULLIS_NODE_CLASS=small|home|cloud` sets
+it. A half-finished install of `init`'s own is resumed by running `init`
+again ([Kubernetes → Host preparation](kubernetes.md#when-init-installs-k3s)).
+With `--env-only` and no `--kube-context` it still installs `pcmesh` and
+k3s first: `.env` holds the cluster's networks. `init` then detects the cluster's pod
 and service CIDRs and API endpoints, refuses a dual-stack or IPv6 cluster,
 and writes the `PORTCULLIS_KUBE_*`, namespace, CIDR and fixed ClusterIP keys
 ([Kubernetes → Install](kubernetes.md#install)). An existing `.env` can't
@@ -183,7 +202,7 @@ cluster setup and the NetworkPolicy probe, before anything is deployed.
 | `--email EMAIL` | Let's Encrypt account email (default: `admin@DOMAIN`) |
 | `--dns-provider NAME` | `cloudflare`, `porkbun`, `route53`, `digitalocean`, `hetzner`, `hetzner-cloud`, `none`, or another lego provider name (default: `cloudflare`) |
 | `--runtime docker\|podman\|kubernetes` | Container runtime, written to `.env` as `CONTAINER_RUNTIME` and never changed afterwards (default: detected, see above; `kubernetes` is never detected) |
-| `--kube-context CTX` | The kubeconfig context of the cluster: required with `--runtime kubernetes`, written to `.env` as `PORTCULLIS_KUBE_CONTEXT` |
+| `--kube-context CTX` | The kubeconfig context of an existing cluster (with `--runtime kubernetes`; written to `.env` as `PORTCULLIS_KUBE_CONTEXT`: the current context is never used). Without it, this Linux host becomes the cluster's first node (above) |
 | `--non-interactive` | Never prompt. DNS credentials must be in the environment (e.g. `CLOUDFLARE_API_TOKEN=...`) |
 | `--env-only` | Only write or complete `.env`, then stop |
 | `--skip-dns` | Do not create DNS records |
@@ -295,7 +314,16 @@ Prints a health overview:
   the Hub reads ([`kube check`](#kube-check)): a warning once it is 20 h
   old, and a failing line when it is missing, failed or 24 h old; `--json` adds `netpol`,
   `netpol_proven_at`, `admission`, `kube_api_public` and `crashing` (`null`
-  when the pods can't be read)
+  when the pods can't be read). With a [backup destination](#backup-destination)
+  set it reports the Postgres archive and Longhorn's backup target (a
+  failing line while archiving has stopped). With high availability on
+  (`PORTCULLIS_HA=on`) it adds the front door's certificate, and warnings
+  (never failures): each replica stuck on a gone server's local volume
+  ("<set>'s <pod> is stuck: its volume <claim> is on <node>, a server that's
+  gone (./portcullis ha repair-replicas)"), fewer than 3 Ready servers
+  ("kubernetes: <n> Ready server(s): below 3 servers there is no fault
+  tolerance…"), and Vault's raft autopilot not dropping dead voters;
+  `--json` adds `stuck_replicas`, `vault_autopilot` and `ha_servers`
 - compose services
 - Vault: sealed/active, CA expiry (root, YubiKey certificate CA, browser certificate CA), issued certs (both mounts), and YubiKey and browser certificates expiring within `CERT_EXPIRY_WARN_DAYS` (default 7) days (each person's newest of each kind; renewed or replaced on the Sign-in page)
 - Keycloak: realm, users, forward-auth client, and the passkey policy: the
@@ -479,6 +507,65 @@ because the units depend on the runtime:
 | `--on-calendar SPEC` | systemd `OnCalendar` (default `*-*-* 03:15:00`, plus up to 30 minutes random delay) |
 | `--output DIR` | Write `portcullis-backup.service` / `.timer` into `DIR` and print the install commands |
 
+### backup destination
+
+```
+portcullis backup destination set [--allow-rotating-addresses] <url> < credentials
+portcullis backup destination show
+portcullis backup destination test
+portcullis backup destination unset
+```
+
+Kubernetes only: the install's one backup destination, an S3-compatible
+bucket outside the cluster. Every core mechanism writes there, each under
+its own prefix of `<url>`:
+
+- `core/`: the `backup --offsite` archive (restic; `BACKUP_REPOSITORY` must
+  then be unset or equal `s3:<url>/core`);
+- `cnpg/`: Postgres WAL and base backups (CloudNativePG's barman-cloud
+  plugin, in HA);
+- `longhorn/`: Longhorn backups of the replicated volumes (in HA).
+
+[High availability](high-availability.md) can't be turned on without it.
+
+`<url>` is the bucket, path-style: `https://<endpoint>[:port]/<bucket>[/<prefix>]`
+(AWS: `https://s3.<region>.amazonaws.com/<bucket>/...`). No credentials,
+query or fragment in it.
+
+`set` reads the credentials from **stdin only** (never an argument), one per
+line: `AWS_ACCESS_KEY_ID=...`, `AWS_SECRET_ACCESS_KEY=...` and optionally
+`AWS_DEFAULT_REGION=...` (default `us-east-1`). It writes
+`PORTCULLIS_BACKUP_S3_URL` into `.env` and the credentials into
+`secrets/backup-destination.env` (0600; backed up with `secrets/`), runs
+`test`, then syncs them to the cluster (Secret `backup-destination` in
+`cnpg-system` and, with Longhorn, in `longhorn-system`). For example:
+
+```bash
+printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$K" "$S" \
+  | ./portcullis backup destination set https://s3.example.org/bucket/portcullis
+```
+
+Then `./portcullis up` applies it to the release.
+
+The backup pods (Postgres' instances, Longhorn's manager and instance
+managers) may reach only the destination: `set`, `test` and every `up`
+resolve its name 5 times. Stable addresses: exactly those, on its port.
+Addresses that rotate between lookups (AWS S3, R2, B2 and most CDN-fronted
+S3) are refused unless `set` was given `--allow-rotating-addresses` (`.env`
+`PORTCULLIS_BACKUP_ALLOW_ROTATING=true`): then the backup pods reach any
+public address on TCP 443 (never private, CGNAT, link-local or the
+cluster's ranges), and `status` says so. An IPv4 address in the URL is
+always stable.
+
+| Subcommand | What it does |
+|------------|--------------|
+| `show` | The URL, its parts, the region and whether credentials are set (never a key) |
+| `test` | Writes one object under `<url>/` and deletes it again (curl SigV4, curl 7.75 or later; the key pair on curl's stdin) |
+| `unset` | Removes the URL, the credentials file and the cluster's copies (the bucket's contents are kept) |
+
+[Backups → The backup destination](backups.md#the-backup-destination-kubernetes)
+has what each prefix holds.
+
 ### restore
 
 ```
@@ -547,7 +634,7 @@ Applies the ACME toggle in `.env` and rebuilds `certs/ca-bundle.crt`:
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `ACME_STAGING=true\|false` | `false` | Let's Encrypt staging vs production. Sets `ACME_CA_SERVER` in `.env`. On a flip where Portcullis manages the CAA (`DNS_CAA=true` and an automated provider with its credentials) it first rebuilds the domains image (so the dns tool matches the CLI), relaxes the main domain's CAA to CA-only **while Traefik keeps running** (CA-only lets its current account renew) and waits until no cache can still hold the old pin: the TTL caches got (the stored or the served one, whichever is longer) + 1 minute, at most 15 minutes per run (Porkbun: about 11). Only then it stops Traefik, clears its `acme.json`, writes the new CA server and starts Traefik again if it was running, so Traefik registers a new account. Interrupted after the stop, it starts Traefik again. The settle point is saved before the first write and moved to the tool's own point the moment the write is accepted (`secrets/domains/acme-relax.env`, 0600; read as the later of its NOT_BEFORE and WRITTEN_AT + OLD_TTL + 60 s; never backed up, and a `restore` keeps the live one: it describes DNS caches, not the host): a rerun waits for it, and never settles earlier because it only sees the CA-only records. A TTL that can't be read, or that the provider reports as 0 / 1 ("auto", the zone default) and no nameserver serves, refuses the relax before anything is written (exit 1, nothing changed): set an explicit CAA TTL at the provider. With a saved point that exists but can't be read, or with none saved while the CAA is already CA-only (or has none of Portcullis' entries), how long caches may hold the old pin can't be known: it assumes 24 h from now and says until when (so a first flip of a domain that was never pinned — Traefik never registered — waits a day; the message says so and when it can go ahead). When `main-domain.env` never held an account URI (Portcullis never pinned), there is no old pin to wait out and no 24 h point. Where Portcullis doesn't manage the CAA (`DNS_CAA=false`, `DNS_PROVIDER=none` or a manual provider, or no credentials) a flip does no relax, no settle and no wait. **Every flip**, managed or not, first runs a public, credential-free check — would the new CA let a *new* account order at every resolver? — and refuses before anything changes when it wouldn't (it names the live pin; for an unmanaged setup: remove that pin at the provider, or run `dns setup` with `DNS_CAA=false`, then run it again after its TTL), when the lookup fails, or when a saved settle point is still in the future. A Traefik with no container at all (after `down`) needs no stop. The saved point is deleted only once a flip has finished: ACME_STAGING reverted mid-flip keeps it, and a pin written again (`up`'s tighten, `dns setup`) only moves it later (now + the old pin's TTL + 1 min), since caches may still hold the original pin. A stale point can delay a later flip, never hurry it. Traefik that won't stop fails the flip before the clear. The CA bundle is built before Traefik stops; the sentinel (`certs/.acme-staging-last`) is written only once Traefik runs on the new CA server, so any failure or interrupt (INT, TERM, HUP) before that starts Traefik again and leaves the flip pending. If the relax fails, hasn't settled, or the clear fails, it stops fail safe (exit 1, the flip stays pending, Traefik runs on its old account) and says when to run it again; an old pin stored with a TTL above 15 minutes is named as the cause, with the time after which a rerun goes through (or lower the CAA TTL at the provider first) |
+| `ACME_STAGING=true\|false` | `false` | Let's Encrypt staging vs production. Sets `ACME_CA_SERVER` in `.env`. On a flip where Portcullis manages the CAA (`DNS_CAA=true` and an automated provider with its credentials) it first rebuilds the domains image (so the dns tool matches the CLI), relaxes the main domain's CAA to CA-only **while Traefik keeps running** (CA-only lets its current account renew) and waits until no cache can still hold the old pin: the TTL caches got (the stored or the served one, whichever is longer) + 1 minute, at most 15 minutes per run (Porkbun: about 11). Only then it stops Traefik, clears its `acme.json`, writes the new CA server and starts Traefik again if it was running, so Traefik registers a new account. Interrupted after the stop, it starts Traefik again. The settle point is saved before the first write and moved to the tool's own point the moment the write is accepted (`secrets/domains/acme-relax.env`, 0600; read as the later of its NOT_BEFORE and WRITTEN_AT + OLD_TTL + 60 s; never backed up, and a `restore` keeps the live one: it describes DNS caches, not the host): a rerun waits for it, and never settles earlier because it only sees the CA-only records. A TTL that can't be read, or that the provider reports as 0 / 1 ("auto", the zone default) and no nameserver serves, refuses the relax before anything is written (exit 1, nothing changed): set an explicit CAA TTL at the provider. With a saved point that exists but can't be read, or with none saved while the CAA is already CA-only (or has none of Portcullis' entries), how long caches may hold the old pin can't be known: it assumes 24 h from now and says until when (so a first flip of a domain that was never pinned — Traefik never registered — waits a day; the message says so and when it can go ahead). When `main-domain.env` never held an account URI (Portcullis never pinned), there is no old pin to wait out and no 24 h point. Where Portcullis doesn't manage the CAA (`DNS_CAA=false`, `DNS_PROVIDER=none` or a manual provider, or no credentials) a flip does no relax, no settle and no wait. **Every flip**, managed or not, first runs a public, credential-free check — would the new CA let a *new* account order at every resolver? — and refuses before anything changes when it wouldn't (it names the live pin; for an unmanaged setup: remove that pin at the provider, or run `dns setup` with `DNS_CAA=false`, then run it again after its TTL), when the lookup fails, or when a saved settle point is still in the future. A Traefik with no container at all (after `down`) needs no stop. The saved point is deleted only once a flip has finished: ACME_STAGING reverted mid-flip keeps it, and a pin written again (`up`'s tighten, `dns setup`) only moves it later (now + the old pin's TTL + 1 min), since caches may still hold the original pin. A stale point can delay a later flip, never hurry it. Traefik that won't stop fails the flip before the clear. The CA bundle is built before Traefik stops; the sentinel (`certs/.acme-staging-last`) is written only once Traefik runs on the new CA server, so any failure or interrupt (INT, TERM, HUP) before that starts Traefik again and leaves the flip pending. If the relax fails, hasn't settled, or the clear fails, it stops fail safe (exit 1, the flip stays pending, Traefik runs on its old account) and says when to run it again; an old pin stored with a TTL above 15 minutes is named as the cause, with the time after which a rerun goes through (or lower the CAA TTL at the provider first). **High availability** (`PORTCULLIS_HA=on`): Traefik has no ACME account; the flip is the front door's account switch in the same order: the relax, its settle and the public check first, with the front door's CA and account untouched (anything short of settled stops there, nothing changed); then the new CA goes into `.env` with a pending mark (`certs/.acme-ha-flip-pending`), and the next `./portcullis up` (or `upgrade`) moves the front door onto it through the chart, has it order with its new account and pins the CAA, then writes the sentinel. Reverting `ACME_STAGING` before that is a flip back: the same settle, then the next `up` finishes for the old CA (its account and certificate are kept, one per CA: an order or nothing, then the re-pin). The current certificate stays served throughout; nothing touches Traefik. `config apply` runs under the CLI lock |
 
 It also writes `ACME_DNS_PROVIDER` (Traefik's lego provider: `hetzner-cloud`
 becomes lego's `hetzner`), and refuses `DNS_PROVIDER=hetzner` with
@@ -1544,7 +1631,7 @@ portcullis kube check
 ```
 
 Kubernetes only ([Kubernetes](kubernetes.md), experimental). Re-checks the
-apps namespace's Pod Security labels and the six admission bindings, and
+apps namespace's Pod Security labels and the thirteen admission bindings, and
 writes the result into the ConfigMap `portcullis-cluster-check`
 (`checked_at`, `ok`, `why`), which the Hub reads. The Hub refuses every
 runtime operation while the check failed or is more than 24 h old. `up`
@@ -1559,3 +1646,231 @@ every 20 h yourself. [`status`](#status) warns once the check is 20 h old.
 
 Exit status: 0 the check passed, 1 it failed (the reason is printed and
 recorded for the Hub). On another runtime it exits 1.
+
+### kube params-sync
+
+```
+portcullis kube params-sync
+```
+
+Kubernetes only. Turns the cluster addresses `nodeadm` writes (ConfigMap
+`portcullis-cluster-addresses`: every node, pending node and node being
+removed) into the admission params: when the computed params generation
+differs from the active one, it runs the create-before-delete swap and its
+probe, then records the proven generation in `portcullis-admission-active`,
+which `nodeadm` reads before it gives a joining node its k3s material. It is
+the only writer of the admission params besides `up` / `upgrade`;
+`portcullis-kube-params.timer` runs it every 30 s on the install host, so
+joins wait while that timer is down. A document that doesn't parse, a node
+without a mesh address or an address outside the mesh changes nothing
+(exit 1).
+
+### node add
+
+```
+portcullis node add <id> [--role server|agent] [--class small|home|cloud] [--site <site>]
+                         [--public-endpoint <ip>:<port>]
+```
+
+Kubernetes only. Has the Hub make a join code for the cluster node `<id>`
+(its Kubernetes name, `^[a-z][a-z0-9-]{0,30}$`): the same as **Servers →
+Add server** in the Hub, audited as `server.add` by actor `host` (the Hub's host control socket, like every host twin). Role and
+class default to the Hub's suggestion, site to `main`.
+
+`--public-endpoint`: the node is behind NAT and its router forwards a UDP
+port to its UDP 51830 (the node mesh): the router's public IPv4 address and
+that port. The first node of a site needs one reachable on UDP 51830 (a
+cloud node, or one forwarded port); the Hub offers this endpoint to the
+other sites and keeps it once a handshake from another site proves it. A
+name that was revoked can't be used again (its old kubelet certificate still
+names it): pick another id.
+
+The join code alone goes to stdout (redirect it to a 0600 file if you need
+to carry it); the one-liner to run on the new machine and the rest go to
+stderr. The code is a secret, valid 15 minutes and used once: on the new
+machine, run the printed `curl … | sudo sh` and paste the code when asked
+(it is never typed on a command line). **Joining as a server gives that
+machine full control of the cluster.** See
+[High Availability → Adding nodes](high-availability.md#adding-nodes).
+
+### node list
+
+```
+portcullis node list [--json]
+```
+
+Kubernetes only. The servers the Hub lists (the cluster's nodes, joining
+ones included): id, role, class, site, mesh address and state. A revoked
+node shows `revoked` (with "goes on" while `nodeadm` finishes it, or the
+parked reason) until the Hub drops it. `--json` prints the Hub's answer as
+it is. Needs `column` (util-linux / bsdextrautils).
+
+### node remove
+
+```
+portcullis node remove <id>
+```
+
+Kubernetes only. Removes the cluster node `<id>` cooperatively, as the Hub's
+**Remove**: cordon, drain (the replica and quorum minimums apply), Longhorn's
+replicas moved, its etcd member removed (a server), its Node deleted and its
+certificate revoked. Asks for the node's id, typed (read from stdin), and
+refuses on a mismatch. Waits for the Hub's operation and prints its outcome.
+A server is refused while 3 or fewer servers are healthy ("removing <id>
+would leave fewer than 3 servers"): add one first.
+
+### node revoke
+
+```
+portcullis node revoke <id>
+```
+
+Kubernetes only. Revokes the cluster node `<id>` at once, as the Hub's
+**Revoke** (a lost or compromised machine): its certificate revoked, its
+tokens deleted, the cluster's k3s tokens rotated, its Node and etcd member
+removed; no drain. Asks for the node's id, typed (read from stdin), and
+refuses on a mismatch. While etcd lacks quorum the removal is parked (the
+security steps done) and the Hub finishes it later. Once the surviving
+servers took the new token, `nodeadm` itself cuts the node off the mesh (its
+WireGuard peers dropped on every other node; no Hub needed: the Hub may have
+run on that node). Its Node (a server's or an agent's) is put out of
+service (its volumes detached) before it goes, but only once `nodeadm` has
+seen it cut off for `T_fence` (150 s) in a row: NotReady, its Node lease
+stale, and no WireGuard peer on any other Ready node. Until then the revoke
+says "waiting for <id> to be cut off": power that machine off (or cut its
+network) and `nodeadm` finishes on its own. Waits for the Hub at most
+10 min in all (`NODE_REVOKE_WAIT`, seconds), then says what is still
+pending and exits 1 (`nodeadm` finishes the revoke on its own). See
+[High Availability → Revoking a node](high-availability.md#revoking-a-node).
+
+### ha status
+
+```
+portcullis ha status [--json]
+```
+
+Kubernetes only. Prints whether high availability is on, how far
+`ha enable` got (its record, `secrets/kube/ha-enable.json`), and the Hub's
+HA view (`hub ha checklist`, as **Settings → Servers → High availability**
+shows it): the checklist `ha enable` needs all green, the Postgres
+guarantee, the etcd, Vault and Sentinel quorums, each node (role, class,
+site, ready, fencing, N−1) and the warnings. While `ha enable` has the Hub
+stopped (its volumes copied, before the switch) it says so. In HA it asks
+the Vault voters itself and says "no active Vault" when every voter
+answered and none leads, or "couldn't ask the Vault voters" when some
+didn't answer (also while the Hub's view is unreadable). `--json` prints
+`{ha, enable, vault_active, vault, hub, hub_error}`: `vault_active`
+true / false, null without HA or when the voters couldn't all be asked;
+`vault` `{state: active|no_active|unasked, answered, voters}`, null without
+HA.
+
+With HA on it also prints `Servers: <n> Ready (of <m>): below 3 servers
+there is no fault tolerance…` below three Ready servers, and **Not spread**:
+each core component whose replicas all run on one node, with the command
+that moves one.
+
+### ha enable
+
+```
+portcullis ha enable [--yes]
+```
+
+Kubernetes only; **EXPERIMENTAL**. Turns this cluster's single-node shape
+into high availability, step by step, each step recorded in
+`secrets/kube/ha-enable.json` once it succeeded; run it again after a
+refusal, a failure or Stop (Ctrl-C) and it resumes at the first step not
+recorded:
+
+1. the checklist all green (nothing changes on a red item; each is named);
+2. one confirmation (it names the sign-in downtime and the CAA wait);
+3. Longhorn, fencing, the snapshot controller, cert-manager, the backup plugin;
+4. the Hub, domains and wg stopped; their volumes copied to the replicated
+   tier and checked;
+5. the switch: the front door's credentials and the current certificate,
+   `PORTCULLIS_HA=on`, `./portcullis up` (Traefik moves to the ingress
+   nodes: sign-in is down for a few minutes);
+6. Postgres: its instances and a synchronous standby;
+7. Vault: 3 raft voters;
+8. the session store: its replica and 3 Sentinels;
+9. the CAA account switch to the front door's ACME account (waits until no
+   cache can hold the old pin; if longer than one run waits, run it again
+   later), then the old Traefik volume deleted;
+10. `ha status` all green.
+
+There is no `ha disable`: leaving HA is `backup`, `init`, `restore`.
+
+| Option | Meaning |
+|--------|---------|
+| `--yes` | Don't ask (scripts); without a terminal `--yes` is required |
+
+The confirmation is the typed word `enable`. Before the switch the N−1 item
+is only shown (the single-node shape can't be green); step 10 requires it.
+During step 5 it prints "Monitoring may raise PortcullisQuorumLost until the
+new voters are ready." Details: [High Availability → Turning HA
+on](high-availability.md#turning-ha-on).
+
+### ha repair-replicas
+
+```
+portcullis ha repair-replicas [--yes]
+```
+
+Kubernetes, high availability. A StatefulSet member (Vault, group-gate,
+mcp-gate, ...) on a local-path volume runs only on the server that holds the
+volume. Once that server is gone for good (its Node absent, or revoked or
+removed), the member stays Pending and the set keeps fewer replicas;
+`portcullis status` warns about each. This lists them, asks you to type
+`repair`, then for each: removes Vault's raft peer of that member (vault
+only), deletes its claim, the Pending pod and the volume, so the StatefulSet
+makes them again on a live server. That member's own copy of its data is
+lost (the set re-syncs; the files on the gone machine are left alone).
+Refused, and named: a volume that isn't local-path (a replicated one is
+never deleted) and a set with no Ready member. Each repair is appended to
+`secrets/kube/ha-repair.jsonl`. Nothing is ever deleted without this
+command.
+
+Postgres instances too (CloudNativePG's `portcullis-pg`): an instance whose
+volume is pinned to a server the API no longer lists (gone, not merely
+NotReady) has its claim, its Pending pod and the volume deleted, CNPG's
+documented replacement: the operator makes a new instance, which re-syncs
+from the primary. Never the primary (re-checked right before acting), only
+while the primary is Ready and at least two instances are, one at a time:
+each new instance ready (up to 10 min) before the next. The same for a
+Postgres replica crash-looping on a live server (its `postgres` container in
+CrashLoopBackOff after 5 restarts or more, `HA_PG_CRASHLOOP_RESTARTS`): its
+claim, pod and volume deleted, so CNPG re-clones it from the primary; never
+the primary or the target primary, under the same checks.
+
+| Option | Meaning |
+|--------|---------|
+| `--yes` | Don't ask (scripts); without a terminal `--yes` is required |
+
+**Safety rules beyond the help text** (from the code):
+
+- **A free server for every re-made member.** A StatefulSet member is re-made
+  only while a server exists that is Ready, not cordoned, not removed,
+  matches the member's node affinity, tolerates its taints and holds **no
+  other member of that set**. Without one it refuses, at the plan and again
+  right before acting: `<set>/<pod>: no free server for it (every live,
+  schedulable server holds a member of <set>): add a server first, then
+  repair`, and records `refused: no free server (add a server first, then
+  repair)`. So right after a lost server's revoke in a 3-server cluster,
+  Vault's member is refused until a new server joins.
+- **Postgres:** refused for the current or the target primary ("it is
+  Postgres's primary (never repaired: CNPG fails it over first)") and with
+  fewer than two ready instances; re-checked right before acting (a failover
+  in between leaves it untouched, a node listed by the API again too). It
+  also needs CNPG's phase to be exactly `Cluster in healthy state` or
+  `Waiting for the instances to become active`, and CNPG not moving the
+  primary (its target primary is the current one); any other or unknown
+  phase refuses: `postgres/<pod>: the Cluster isn't settled (phase <phase>):
+  nothing of it deleted`. A failed instance stops the rest.
+- Everything is re-read live before each deletion; an unreadable list
+  deletes nothing. It holds the CLI's operation lock.
+- Each line of `secrets/kube/ha-repair.jsonl` (0600) has the time, the
+  operator, the set, pod, claim, volume, node and result.
+
+Exit status: 0 repaired (or nothing stuck), 1 a repair failed, nothing
+allowed was left to repair (only refusals), or high availability is off;
+2 without a terminal and without `--yes`. See
+[High Availability → A lost server](high-availability.md#a-lost-server).

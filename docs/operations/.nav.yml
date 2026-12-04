@@ -3,6 +3,7 @@ nav:
   - Upgrading & Releases: upgrading.md
   - Rootless Podman: rootless-podman.md
   - Kubernetes (experimental): kubernetes.md
+  - High Availability (experimental): high-availability.md
   - VPN: vpn.md
   - Multiple Servers: servers.md
   - SSH Access: ssh-access.md

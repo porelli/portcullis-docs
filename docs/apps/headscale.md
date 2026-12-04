@@ -74,7 +74,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 |---------|-------|--------|
 | `gateway` | `docker.io/tailscale/tailscale:v1.104.7` | `sha256:72c1e19e0aed…` |
 | `headplane` | `ghcr.io/tale/headplane:0.8.2` | `sha256:b053a0a6699d…` |
-| `headscale` | `headscale/headscale:0.29.7` | `sha256:11f81665e842…` |
+| `headscale` | `headscale/headscale:v0.29.8` | `sha256:f549a444481d…` |
 | `headscale-init` | `alpine:3.24.4` | `sha256:f59abe656b69…` |
 | `vpn-glue` | `docker.io/library/python:3.15.2-alpine` | `sha256:a0f2e268f2ce…` |
 

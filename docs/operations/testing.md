@@ -128,7 +128,7 @@ exactly as on a real install. Every step drives the stack through
     - `blackbox_exporter --config.check`
     - a sanity check of the provisioned dashboard JSON
 - **enroll** `go vet` + `go test` in the pinned Go image: CSR validation, content type, AppRole login and re-login, the renewal checks (`TestRenewChecksPresented`), browser certificates (`TestBrowserCertP12Decodes`: the `.p12` decodes with its password to an EC P-256 key matching a leaf with CN = the user issued by the browser CA, chain [browser CA, root]; `TestBrowserCertPasswordShape`; `TestBrowserCertTTLCeiling`; `TestBrowserCertMaxActive` and `TestBrowserCertMaxActiveConcurrent`: 10 parallel creates with a maximum of 3 → exactly 3; `TestBrowserCertSecretsNeverLogged`), the certificate actions (`TestCertAPINeedsBearer`, `TestCertAPIStrictBodies`, `TestCertAPIUnwired503`, `TestYubiKeyIssueValidatesCSR`, `TestRevokeFindsMountAndOwner`), the public mux (`TestPublicMuxOnlyInvite`: `/`, `/users`, `/certs`, `/self`, `/api/sign`, `/api/self/renew` → 404), the certificates API over both CAs (`TestCertificatesBothMountsKinds`) (`TestInternalCertificatesNeedsBearer`: 401 without, with an empty or wrong bearer or another scheme, not on the loopback listener; `TestInternalCertificatesLists`: only client-auth certificates, lowercase users, Vault serials, RFC 3339 UTC expiry, revocation state, no PEM, and `503` for the whole list when one serial, certificate or revocation state can't be read; `TestInternalCertificatesDeadline`: the deadline is at most 15 s, a listing that ignores its context still answers `503` at the deadline, and a Vault that never answers gets its call cancelled).
-- **domains** (`domains/`): `go mod verify`, `go vet` (with and without the `testprovider` tag), `gofmt`, a check that the production build never links `internal/fakedns`, and `go test -race ./...` (in-process Pebble, the fake libdns provider and DNS server). **DNS hardening** (contract §12): `internal/dnsplan` (the record sets, the plan diff, the CAA merge rule — other CAs' entries kept, ours replaced, `TestMergeKeepsOtherIssuers` —, CAA values formatted differently from ours and the CA's judgement, `TestWouldIssueFormatting`, the RFC 8659 climb incl. an added child of the main domain, a CNAME blocking the address set, `TestCNAMEBlocksAddressApply`, a failed lookup reading `unknown`, never ok, `TestBuildLookupFailureUnknown`), `internal/dnssec` (the chain check's states on fakedns zones signed with miekg/dns: secure, unsigned, `ds_missing`, `ds_mismatch`, bogus by SERVFAIL then CD, an insecure parent), the account switch order (register → CAA → seen at **both** resolvers → order, `TestWaitCAABothResolvers`), `DELETE` and `DNS_CAA=false` removing only our CAA entries, the unknown CA skipping the set, per-record providers (cloudflare / porkbun) never dropping below our entries during a switch, the Cloudflare signer and Route 53 status reader against `httptest` fakes, DigitalOcean CAA through godo, and the one-shot tool (`domains dns plan|apply|check|dnssec-enable`: stdin only, unknown keys refused, credentials refused by `check`, the exit codes, `traefik-account-uri` printing only the URI).
+- **domains** (`domains/`): `go mod verify`, `go vet` (with and without the `testprovider` tag), `gofmt`, a check that the production build never links `internal/fakedns`, and `go test -race ./...` (in-process Pebble, the fake libdns provider and DNS server). **DNS hardening** (contract §12): `internal/dnsplan` (the record sets, the plan diff, the CAA merge rule — other CAs' entries kept, ours replaced, `TestMergeKeepsOtherIssuers` —, CAA values formatted differently from ours and the CA's judgement, `TestWouldIssueFormatting`, the RFC 8659 climb incl. an added child of the main domain, a CNAME blocking the address set, `TestCNAMEBlocksAddressApply`, a failed lookup reading `unknown`, never ok, `TestBuildLookupFailureUnknown`), `internal/dnssec` (the chain check's states on fakedns zones signed with miekg/dns: secure, unsigned, `ds_missing`, `ds_mismatch`, bogus by SERVFAIL then CD, an insecure parent), the account switch order (register → CAA → seen at **both** resolvers → order, `TestWaitCAABothResolvers`), `DELETE` and `DNS_CAA=false` removing only our CAA entries, the unknown CA skipping the set, per-record providers (cloudflare / porkbun) never dropping below our entries during a switch, the Cloudflare signer and Route 53 status reader against `httptest` fakes, DigitalOcean CAA through godo, and the one-shot tool (`domains dns plan|apply|check|dnssec-enable`: stdin only, unknown keys refused, credentials refused by `check`, the exit codes, `traefik-account-uri` printing only the URI). **HA certificates** (plan Task 29): `TestIssueMainPebble` (the front door's own account orders `<d>` + `*.<d>` against in-process Pebble, only TXT at `_acme-challenge.<d>` written and cleaned, a standby orders nothing, a renewal after the leader moved reuses the stored account), `TestRenewOnlySameAccount`, `TestFrontdoorAccountSeparate` (never the added-domains account), `TestFrontdoorControlClient` (`domains frontdoor account-uri | issue`), `TestServableHAIncludesMain` / `TestServableHAExcludesMailHost` / `TestServableNonHAUnchanged`, `TestHAServesFrontdoorCert` (the last good pair over a torn read); fix round 1: `TestAccountPerCARevertKeepsOld` (one account per CA: a flip to CA B and back keeps and renews with CA A's), `TestCertStatus`, `TestSealUnseal` (the backup's `frontdoor.age`), `frontdoor/TestNotDueReasonLoggedOnce`, and `issue` of a current certificate ordering nothing; fix round 2: `TestRevertAfterOrder` (B ordered and served, reverted to A: A's own slot served again and its renewal tracked; with no A certificate `IssueMainFor(A)` orders), `TestAccountKeyInjective` (another CA's account under a key refused); `tests/test_shell_libs.sh` covers `dns_flip_main_account` (relax → settle → issue → re-pin; stops before the order when not settled, a saved settle point ahead or the public check refusing) and `config apply`'s HA flip (relax not settled → the front door's CA and account unchanged; settled → `.env` + the pending mark, `up` finishes; `ACME_STAGING` reverted mid-flip → a flip back: settle, the mark for the old value, the next `up` orders or keeps the old CA's certificate and re-pins it; the backup skipped only when neither Secret exists), the backup / restore of `frontdoor.age`, the status line; `e2e-k3s-assert.sh` checks the chart's front-door RBAC live (`auth can-i`: get / update of its two Secrets only, no list; the Hub and Traefik read neither); promtool tests `PortcullisFrontdoorCertExpiring`; `tests/k8s_hardening.py` the front door's two Secrets (by name in its Role, `frontdoor-acme` mounted by nobody, `frontdoor-cert` by the domains service only, read-only).
 - **mcp-gate** (`mcp-gate/`): `go mod verify`, `go vet`, `gofmt`, `go test -race ./...`. The shared test vector of contract §15.4 (`internal/config/testdata/mcp-gate.json` and `mcp-credentials.json`, byte-identical to the Hub's `internal/aigate/testdata/`; gate file v2) is decoded strictly and re-encoded byte for byte; `TestConfigV2Strict` refuses version 1, `acr_loa` / `min_loa`, a rule leaf outside `methods`, groups of 9, depth 5, more than 48 leaves and a companion whose rule needs a certificate. `internal/signin` runs the shared sign-in vectors (`internal/signin/testdata/signin_vectors.json`, a byte copy of the Hub's `internal/signin/testdata/vectors.json`): rule shapes, meeting a rule, alternatives, the reader rejects. The step after the tests ("mcp-gate shared vectors match the Hub") compares all three files with the same-named Hub branch, else main, the same way (exact branch, at the listed commit). The tests cover the token rules (signature, issuer, audience, scope, client, the sign-in rule over the token's `amr` — a certificate, `inv`, an unknown or switched-off method never counts (`TestTokenNeverCountsCertificates`), checked after the population and met or refused on the people and admin resources too (`TestPopulationBeforeSignInRule`) —, population, `Origin`; a rule that doesn't decode names its path, never its value), resource metadata, protocol versions, tool policy, confirmations and continuations, rate limits, the access log (refusing unloggable calls), the aggregate (names, collisions, per-upstream clients and sign-in rules — `TestAggregatePerUpstreamRule`, entries keyed on the token's method set), the Portcullis proxy, and the `impersonated` refusal: a token with an `act` or `pc_imp` claim is refused (`TestImpersonatedTokenRefused`). The gate writes a request's access-log line after the response has gone out. Before reading the log, the end-to-end tests therefore wait until every request they sent (except the open `GET` stream) has finished being handled, then flush the log's queue. A test never reads a line that is still on its way. The compose wiring check also asserts the gate's networks (exactly `portcullis-mcp` with the Hub and Keycloak, and `portcullis-proxy` at its fixed IP), its secret mounts, `mcp_gate_data` (read-only in the Hub) and that no router targets the Hub's port 8890. A second check (sign-in part 2) pins `group_gate_data` to exactly group-gate (read-write at `/data`, `10003:10003` + group `10001`) and the Hub (read-write at `/group-gate-data`), group-gate's two CA files (read-only under `/etc/group-gate/ca/`) and both CAs' CRL lists, the Hub's `HUB_CLIENT_CERT_TTL` / `HUB_CERT_EXPIRY_WARN_DAYS`, Keycloak's `PORTCULLIS_SIGNIN_URL`, no self-service middleware, and `enroll-invite` (`PathPrefix(/invite/)`) as the only router on `enroll.<domain>`; `tests/test_cli.sh` checks the same wiring in the files, the realm's two x509 executions and events settings, `keycloak configure` pushing each x509 config by its alias, and that no text names the retired `enroll.<domain>` self-service pages.
 
 - **Kubernetes chart static checks** (`.github/ci/unit-tests-kube-static.sh`, [Kubernetes](kubernetes.md)): with pinned `helm` and `kubeconform`, `helm lint` and `helm template` of `charts/portcullis` through `kubeconform -strict` against the Kubernetes 1.33 schemas (the floor) and the pinned Traefik CRDs; `tests/k8s_parity.py` (the chart against compose, with the deltas in `tests/k8s_parity_deltas.yaml`), `tests/k8s_netpol_matrix.py` (every allowed and denied path), `tests/k8s_hardening.py` (the hardening baseline, every ServiceAccount's Secret access included), and the byte copies shared with the Hub: the Hub's two Roles in `charts/portcullis/files/` and `kube/admission/{policies,bindings,params}.yaml` against the Hub's `internal/runtime/kube/testdata/` (the same-named Hub branch, else main). Core is the only editor of `kube/admission/`; `charts/portcullis/images.yaml` must equal what `scripts/gen-images-yaml.py` generates from `docker-compose.yml`.
@@ -1356,7 +1356,7 @@ artifacts are logs only, and any file containing `pcj1.` is dropped.
 The whole stack on a real k3s on `ubuntu-26.04` (90 min), never kind or k3d ([Kubernetes](kubernetes.md)). No artifact carries `.env`, `secrets/` or a backup; on failure it uploads pods, events, logs and k3s's journal only.
 
 - **Docker phase**: `init --runtime docker`, one LLDAP person, a `./portcullis backup` copied aside (mode `0700`), then everything wiped. This backup is the cross-runtime restore's input.
-- **Install k3s** (`.github/ci/e2e-k3s-install.sh --netns-client`): k3s `v1.37.2+k3s1` (the default; `K3S_LINE=1.33` installs the floor's pin `v1.33.13+k3s2` instead, as the local runner can), `kubectl` and `helm` at pinned versions, each checked against its sha256, as a systemd unit with `--disable=traefik --secrets-encryption --kubelet-arg=pod-max-pids=1024`, the kubeconfig context `ci`. A network namespace `ext` (198.51.100.2) joined to the node (198.51.100.1, `--node-external-ip`) is an outside client.
+- **Install k3s** (`.github/ci/e2e-k3s-install.sh --netns-client`): k3s `v1.37.2+k3s1` (the default; `K3S_LINE=1.33` installs the floor's pin `v1.33.13+k3s2` instead, as the local runner can), `kubectl` and `helm` at pinned versions, each checked against its sha256, through the CLI's own mesh and k3s install (`pcmesh` 10.215.0.1 and the server flags of `tests/fixtures/k3s-server-flags.txt`; `K3S_LINE` overrides only the pins), the kubeconfig context `ci`. A network namespace `ext` (198.51.100.2) joined to the node (198.51.100.1, `--node-external-ip`) is an outside client.
 - **init**: `init --runtime kubernetes --kube-context ci` with local images (`PORTCULLIS_KUBE_IMAGES=local`, the same-named Hub and Keycloak branches' images included).
 - **Seed**: the templates (same-named branch, else main), a template source, the fixer's folder, a certificate to revoke.
 - **Assertions** (`.github/ci/e2e-k3s-assert.sh`), each failing with `FAIL: <what>`: the NetworkPolicy probe; PSA `restricted` on core; Keycloak reachable only from Traefik and `kcinternal` only from the core clients; an app pod reaches no core service, `:6443` or `:10250`; the client address kept through ServiceLB from `ext`, and `status`'s `--node-external-ip` warning; PVC owners on the node, and a PVC without its annotations staying `Pending`; the admission guard per binding with the Hub's token, and `pods/exec` create-only; revocation within 10 s; the VPN port rules. It also runs:
@@ -1369,8 +1369,211 @@ The whole stack on a real k3s on `ubuntu-26.04` (90 min), never kind or k3d ([Ku
 - **Sign out** (`.github/ci/e2e-k3s-signout.sh`, after the Hub phase): first Keycloak can read `/hub-data/signin-keycloak.json` but can't list or write `hub-data`; then testuser's YubiKey-certificate sign-in through forward-auth (curl, the Let through form posted), then the site bar's POST to `/oauth2/sign_out`: `302` to `https://<domain>/signed-out`, the old ticket `401` at `/oauth2/auth`, this sign-in's Keycloak session gone (admin API through a port-forward), oauth2-proxy logged no backend-logout error, and Traefik's access log gained no `id_token_hint` line (the backend logout goes to `keycloak-internal:8081`, whose logout path is the access-log-free router `kcinternal-logout`).
 - **VPN**: `vpn init` with the built-in VPN on, a device handshake through `wg-people`, `vpn mode admin` and the break-glass `vpn mode apps`.
 - **Docker → Kubernetes restore**: the Docker phase's backup restored onto the cluster.
+- **The backup destination**: an S3 server (rclone `serve s3`, pinned) in the netns `ext`, outside the cluster; `backup destination set` / `show`, then the exact egress policy, Postgres archiving through the barman-cloud plugin with a completed base backup, the core offsite backup under `core/`, and Longhorn's backup target where the runner has its prerequisites (otherwise that part skips with a notice). The Docker phase's SQLite LLDAP is converted to Postgres by the restore (the users' uuids and row digests kept; a conversion fault refused with nothing switched).
 
 `.github/ci/e2e-k3s-local.sh steps [--from <n>] [--to <n>]` runs the job's `run:` steps locally on a Linux host (read from `ci.yml`, so they can't drift), amd64 or arm64.
+
+### `nodeadm-tests` and `snr-build` (high availability)
+
+- **`nodeadm-tests`** (20 min): `go mod verify`, `go vet`, `gofmt` and
+  `go test -race ./...` in `nodeadm/`, with its shared vectors present
+  (`nodeadm_api_vectors.json`, `joincode_v2_vectors.json`,
+  `site_roles_vectors.json`; the Hub's byte copies are compared by the
+  Kubernetes static checks).
+- **`snr-build`** (30 min): Portcullis's Self Node Remediation build
+  (`.github/ci/unit-tests-snr.sh`): the patch applies to the pinned tag and
+  its sha256 matches, `go vet`, SNR's certificate tests, the arm64
+  cross-compile and the image build (no push here; `snr.yml` pushes on
+  main). Skipped inside the script unless the patch or the script changed.
+
+### `e2e-ha-k3d` (high availability, the logic)
+
+[High availability](high-availability.md) on a k3d cluster on
+`ubuntu-26.04` (180 min, `ACME_STAGING=true`; `-f runner=builder` runs it on
+the dev builder, which [keep mode](#ha-rounds-parallel-runs-and-the-iteration-mode)
+needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
+`e2e-ha-k3d-phases.sh`.
+
+- **Install:** kubectl, helm and k3d at their pins (sha256-checked), the k3s
+  node image by digest; cluster `ha` with 3 servers (embedded etcd with the
+  HA timing, site `main`, class cloud, ingress) and 1 small agent (tainted),
+  on `10.215.0.0/24` like the mesh, each node with a second "public"
+  interface on TEST-NET-2. k3d has no Longhorn (no iSCSI): the replicated
+  class is the Portcullis local-path provisioner there, so storage
+  replication is `e2e-ha-vm`'s.
+- **images:** the nodeagent image (from the same-named Hub branch) and
+  nodeadm's, with the test build that admits documentation ranges as public
+  addresses.
+- **init:** `./portcullis init --runtime kubernetes` with local images and
+  the fake DNS provider. The test build's `fake` provider is the only one
+  whose `dns apply --wait auto` checks once instead of waiting for the
+  public resolvers: no public resolver can serve its zone, so the wait could
+  only run out its 15-minute cap. Every real provider waits as before;
+  `--settle` and a fixed `--wait <duration>` always wait.
+- **ha:** `ha enable`'s own volume, switch, Postgres, Vault and session-store
+  steps (Longhorn and fencing aren't installed in k3d), then `ha status`;
+  the forwardAuth loopback checked on every Traefik pod (127.0.0.1 only).
+- **scenarios** (`tests/e2e/e2e_ha.py`; single-scenario reruns with
+  `scenarios`): `ha_cnpg_failover` (writes resume within 60 s after the
+  primary's pod and then its node go, every committed row there),
+  `ha_sentinel_promotion` (the replica promoted within 30 s, a session
+  survives), `ha_vault_leader_loss` (an active voter again within 30 s, or
+  90 s through the liveness watchdog), `ha_hub_lease_handover` (a second Hub
+  never writes, then takes over), `ha_published_docs` (a group's removal on
+  every group-gate replica within 20 s), `ha_signin_continuity` (300
+  sign-ins while Keycloak, group-gate and forward-auth replicas are killed:
+  at most 5 fail), `ha_coredns_node_kill`, `ha_ldap_node_cut` (one sign-in
+  without a retry after an LLDAP pod's node is cut: the portal, or the 503
+  page with the SSO cookie kept), `ha_directory_outage` (LLDAP at 0: the
+  503 page, the cookie kept, a deleted person still refused afterwards),
+  `ha_dns_failover` (an unhealthy address gone within 45 s of NotReady),
+  `ha_dns_failover_nodeadm_node` (nodeadm's own node: within 45 s of
+  nodeadm Ready again, 150 s overall), `ha_sentinel_node_cut` (a Sentinel's
+  node cut: 30 sign-ins right after, at most 3 failing or taking over 10 s:
+  the oauth2-proxies reach only ready Sentinels, R36-16), `ha_rebalance` (every replicated
+  core pod without a claim packed onto one server by cordoning the others
+  and deleting their pods, then uncordoned: the descheduler spreads them
+  again within 10 min, at most 3 of the sign-ins made meanwhile failing) and
+  `ha_n_minus_1` (the check's placement against the scheduler's on a
+  drained node).
+- **HA admission vectors** live (`.github/ci/e2e-ha-admission.sh`,
+  `tests/ha_admission_vectors.json`): the HA pod, node-label, front-door
+  status, removed-node and descheduler pod policies judged by a real API
+  server.
+- **Sites** (job **`e2e-ha-k3d-sites`**, its own GitHub runner, 120 min,
+  in parallel with the scenarios): a second, fresh install on cluster
+  `sites` (5 servers over `main`, `edge` and `tb`, the last small) for
+  `ha_dns_failover_sites`. `-f jobs=e2e-ha-k3d` runs both jobs (green means
+  both are), `-f jobs=e2e-ha-k3d-sites` this one alone, and a `scenarios`
+  input that doesn't name `ha_dns_failover_sites` skips it.
+
+Failure artifacts: pods, events, logs; never Secrets or `.env`. Every file
+goes through `.github/ci/redact_artifacts.py`: credential shapes, and every
+RFC 1918 address but the fixed Portcullis and k3s ranges (the mesh, the
+server link, the VPN pool, the pod and service CIDRs, core's compose
+networks); the VM inventory's own addresses always; every IPv6 address but
+the documentation range `2001:db8::/32`, `::1` and `::`, found fail-safe
+(any run of hex digits, colons and dots, whatever text it is glued to, and
+every IPv6 address inside it masked).
+
+### `e2e-ha-vm` (high availability on real machines)
+
+The physical drills k3d can't do, on dedicated test VMs (three servers at
+`main`, one agent at `edge`), which exist only for these tests: the
+destructive drills are approved there and nowhere else. It runs only for a
+`workflow_dispatch` with `-f runner=builder` (it needs the builder's network
+and the VMs' secrets; push, pull requests and `workflow_call` never reach
+it), 300 min. The VM inventory, SSH key and host keys are repository
+secrets, written into a 0700 directory as 0600 files by the access step,
+masked (every VM address, the inventory's domain, LAN range and SSH user,
+before anything prints them), never in an artifact, and removed by an
+`always()` step.
+
+- **Setup** (`.github/ci/e2e-ha-vm-setup.sh`): the runner's tools; reset
+  (k3s and Portcullis uninstalled, a reboot); prep (packages, the apt timers
+  and `unattended-upgrades` turned off so `needrestart` can't restart k3s
+  mid-run, the Longhorn test disk, Pebble and S3 fixtures on the first VM);
+  the images; install (`init` on the first VM, the joins, `ha enable`).
+- **Between drills** each `settle()` waits for every node Ready, every core
+  workload at its replicas **and spread** (`tests/e2e/placement.py`: no
+  core Deployment or StatefulSet with more than ceil(replicas / eligible
+  nodes) pods on one node — Ready, schedulable, matching its node affinity
+  and tolerated taints — the error naming the node; core Task 36 ruling
+  R36-15, after VM run 47078922967 lost sign-in to a node holding two
+  Keycloak replicas and the session store's master), CNPG at 3/3 and no
+  Longhorn volume degraded or faulted, attached or not. A settle that
+  doesn't get there within its window **fails the drill before it** (ruling
+  R36-17: a cascade fails where it started), with a failure snapshot of that
+  moment (`failure-<drill> settle`); fail-fast stops there. A settle that finds CNPG below 3/3 with a
+  replica crash-looping runs `ha repair-replicas --yes` once, as the
+  runbook says (R36-19).
+- **Drills** (`tests/e2e/e2e_ha_vm.py`, `e2e-ha-vm-chaos.sh`):
+  `ha_vm_pebble_issue_sni`, `ha_vm_same_site_reach`, `ha_vm_partition` (the
+  minority resets itself within `T_fence`; its writes after the cut never
+  survive), `ha_vm_power_off` (the stateful app runs elsewhere within 5 min
+  of the crash, every committed Postgres row there), `ha_vm_disk_kill` and
+  `ha_vm_disk_full` (noticed within 2 min; rebuilt on another node within
+  15 min when one holds no copy, else — one copy per storage server, R36-18
+  — serving on the other copies within 2 min and whole again once the disk
+  is back: the writer's own pod keeps its attached volume, the copy is
+  rebuilt on that node and the volume healthy within 15 min, the marker
+  unchanged), cluster health and settle judging a CronJob only by its last
+  run's outcome, never its old pods (R36-21: a gate skip exits 0),
+  `ha_vm_lose_small` (the third server lost under 60 sign-ins, at most 3
+  fail), `ha_vm_rolling_upgrade` (300 sign-ins through rolling restarts, at
+  most 5 fail), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
+  `ha_vm_nat_relay`, `ha_vm_front_door_node`,
+  `ha_vm_front_door_nodeadm_one_node`, `ha_vm_cert_renew_leader_move`,
+  `ha_vm_interrupted_removal`, `ha_vm_revoke_restarts` (an agent's and a
+  server's revoke, the token rotations, `ha repair-replicas` refusing with
+  "add a server first, then repair" until a fresh server joins, then
+  repairing) and `ha_vm_etcd_remove_member`.
+- **Reviewed deviations:** a power-off is a held-dark sysrq reboot (no cloud
+  credentials in CI); the first VM (the CLI and the fixtures) is never cut;
+  a fencing drill never reuses a node fenced within nodeadm's 20-minute
+  back-off; the interrupted removal is the agent's (a server's removal
+  below 3 servers is refused by design).
+
+
+### HA rounds: parallel runs and the iteration mode
+
+**Side by side.** A `workflow_dispatch` run's concurrency group names its
+`jobs` input (empty = `all`) and `runner`: `e2e-ha-k3d` and `e2e-ha-vm`
+dispatched on one branch run at the same time, and the same jobs dispatched
+again on the same branch and runner replace the older run (as a push to
+`main` or a pull request replaces its older run). `e2e-ha-vm` also has a
+job group of its own for every branch (`e2e-ha-vm-test-vms`, never
+cancelled): there is one set of test VMs, so VM runs queue. GitHub keeps one
+waiting job per group: a third VM dispatch while one runs and one waits
+replaces the waiting one. `tests/test_ci_concurrency.py` evaluates both
+groups.
+
+**`fail_fast`** (`auto`, `true`, `false`; `auto` = on with `keep=true`): the
+HA runners (`tests/e2e/e2e_ha.py`, `e2e_ha_vm.py`) stop after the first
+failed scenario and its settle (a failed settle counts); the later ones are
+reported `SKIP … (fail fast …)`, and the job still collects its evidence.
+
+**`keep=true`** — the iteration mode, `runner=builder` only (`jobs-input`
+refuses it otherwise). It is for iterating on a fix; the final proof before
+a merge is always a normal run (`keep=false`), which behaves exactly as
+before.
+
+- **`e2e-ha-vm`:** a keep run that ends with a healthy HA install (HA on,
+  `ha enable` done, every checklist item ok, every quorum whole, the four
+  nodes Ready, every core Deployment and StatefulSet at its full replica
+  count) **and** whose drills' final settle passed for this commit (the
+  harness's `settled.json`; a run whose last settle failed keeps nothing)
+  writes a stamp on the first VM (`~/e2e-ha/keep.json`). The
+  next keep run compares it with its own checkout: **reuse** (same code,
+  Hub and Keycloak: no reset or install, only the selected drills), **up**
+  (the code, the Hub or Keycloak changed: the images rebuilt, the new
+  checkout laid over the kept one with its state kept, the harness patches
+  again, `./portcullis up` onto the running cluster; the hosts keep their
+  nodeagent, k3s and `ha enable`'s installs), or **full** (no stamp, the
+  harness, `kube/ha/` or the k3s pin changed, or the install isn't healthy:
+  the normal reset and install). Before a reuse or an up the kept install's
+  health is checked again the same way: a stamp on an unhealthy install
+  means a full run. The stamp is deleted before the drills and
+  written again only after a healthy end; a reset wipes it.
+  `tests/test_ha_vm_keep.sh` dry-runs the decision against a fake `ssh`.
+- **`e2e-ha-k3d`:** the cluster stays on the builder, stopped (no CPU or
+  memory between runs), in the runner container's image store with a marker
+  holding its hard TTL: 6 hours from the cluster's creation, never extended.
+  At the start of **every** builder job, before any step, the runner's
+  job-started hook (`.github/ci/local/runner/keep-gc.sh`) deletes the kept
+  cluster when it is past its TTL or when the job isn't an `e2e-ha-k3d` keep
+  run: a normal run always starts on an empty store, and there is never more
+  than one kept cluster. A keep run reuses it when the harness that made it
+  (`e2e-ha-k3d-install.sh`, `e2e-ha-k3d-phases.sh`, `builder-keep.sh`) is
+  unchanged: the nodes started, the install's state restored, this
+  checkout's code `up`, the HA checks; about 9 minutes to the first scenario
+  instead of 45–55. Otherwise a fresh cluster, kept at the end.
+  `tests/lint_builder_keep.sh` checks the hook, the TTL and the job's steps.
+
+```
+gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-k3d -f runner=builder -f keep=true -f scenarios=ha_cnpg_failover
+gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f keep=true -f scenarios=ha_vm_partition
+```
 
 ### `e2e-ssh` (SSH access and the CLI)
 
@@ -1877,16 +2080,17 @@ runs on GitHub.
     writer (collisions, deny group, snapshots, `expiring` array, `user-attributes.json`), middleware (proxy secret, CSRF), per-app locking, reconcile/drift, the Engine API client, the LLDAP client (GraphQL + LDAP Password Modify), the Keycloak client (attribute mappers), the rule parser, and the directory service (users, groups, fields, rule evaluator, exceptions, expiries, CSV import, delegated permissions, protected accounts parity).
     New packages: `internal/rules` (rule parser and evaluator), `internal/directory` (users, groups, fields, permissions, import, audit).
     `TestRealTemplates` loads a sibling `portcullis-templates` checkout if present.
+    The build's core step (the same-named branch of core and the templates, else main) runs `TestRealTemplates`, `TestCore*Complete`, `TestHelperImagePinned`, the `*VectorsCopy` tests, `TestVectorsInSync` and the nodeagent's `*CoreFixture` tests (core's mesh input chain and k3s server flags); `TestCoreNamesComplete` renders core's chart with core's pinned helm (installed by the step) and holds `kubeHACoreNames` to it both ways, and fails when `PORTCULLIS_CORE_DIR` is set but the compose file, the chart or helm is missing.
     `TestPeopleListenerHasNoAppRoutes` checks that the people listener registers exactly the directory routes plus the nine caller-only My apps routes (`GET /api/me/apps`, `PUT` and `DELETE /api/me/apps/{instance}/values/{key}`, `POST` and `DELETE /api/me/apps/{instance}/credentials/{key}`, `GET /api/me/ai`, `DELETE /api/me/ai/connections/{client}`, `GET /confirm/{id}`, `POST /api/me/confirmations/{id}`), and no app/policy/drift/compose/settings/Docker routes.
     **Signing in as someone else** is tested in `internal/hub/impersonation*_test.go` (the start rules and refusal texts, the published file, stop, expiry, the apps opened and the person's notice), `internal/httpapi/impersonation_test.go` and `middleware_test.go` (the routes and the read-only rule), `webui_impersonation_test.go` (the banner, the Stop page, the Sign-in tab's dialog and the Settings switch) and `internal/signinhistory/impersonation_test.go` (the history entries).
     **AI support** is tested per package: `internal/aigate` decodes and re-encodes the shared §15.4 vector byte for byte (the same files as mcp-gate's `internal/config/testdata/`); the gate files (populations, clients, fail-closed rebuilds), the credential store (`TestHubHoldsNoAgeIdentity`: no Hub code can decrypt), mint and revoke (single flight, exit 3, leavers, `app_oauth` records), the switches, the confirmations, the Keycloak AI clients against the `kctest` realm, and the Portcullis MCP: every tool's twin both ways (`TestAdminToolsSameAsHTTP`, `TestPeopleToolParity`), no secret argument name (`TestNoSecretArgNames`), no token echoed by any tool (`TestTokenNotEchoed`), the per-call classes. `TestLiveAIObjects` runs the AI client checks against a real Keycloak when `PORTCULLIS_KEYCLOAK_LIVE_URL` and `PORTCULLIS_KEYCLOAK_LIVE_WIPE=portcullis` are set (not in CI; it wipes realm `portcullis`).
-    **Docs copies.** The Hub ships some pages of this site as MCP resources (`portcullis://docs/<name>`), committed under `web/docs/` (`web/docs/sync.sh`: `integration-contracts.md`, `hub.md`, `auth-policies.md`, `groups.md`, `backups.md`, `file-sharing.md`). After changing one of them here, run `PORTCULLIS_DOCS_DIR=<docs checkout> go generate ./web` in the Hub and commit; `TestDocsCopiesInSync` fails on drift when `PORTCULLIS_DOCS_DIR` is set (CI doesn't set it). A new page goes into both `sync.sh` and `docsPages` in `web/web_test.go`.
+    **Docs copies.** The Hub ships some pages of this site as MCP resources (`portcullis://docs/<name>`), committed under `web/docs/` (`web/docs/sync.sh`: `integration-contracts.md`, `hub.md`, `auth-policies.md`, `groups.md`, `backups.md`, `file-sharing.md`, `ai.md`, `servers.md`, `connect-your-ai.md`, `ssh-access.md`, `high-availability.md`). After changing one of them here, run `PORTCULLIS_DOCS_DIR=<docs checkout> go generate ./web` in the Hub and commit; `TestDocsCopiesInSync` fails on drift when `PORTCULLIS_DOCS_DIR` is set (CI doesn't set it). A new page goes into both `sync.sh` and `docsPages` in `web/web_test.go`.
     The harness also serves AI fixtures (the Hub listener has its own fake fresh-auth verifier at `/harness/authorize`, signing in as root, for the admin confirmation page): an app with token and identity-header companions, an `app_oauth` app, a fake connections store and access log, and the people MCP switched off for one user (no card).
     The settings code is tested per package: the template settings validator, the setting types (parsing, rendering, resolution), the delivery engine (data files, claims, headers, hooks, reload, debounce, stale runs), person-entered values (uniqueness, population, purges, the refused-save limit) and the settings API (admins only, secrets never returned).
     A build-tagged harness (`go test -tags harness -run TestHarness -timeout 0 ./internal/httpapi`) serves the UI on `127.0.0.1:18888` (and the people page on `:18889`) against in-memory fakes, for checking the panels in a browser.
     **Branding.** `TestBrandingCopies` (`web/web_test.go`) pins each embedded icon, the web manifest and `mark.svg` (= `concept-1-mark-dark.svg`) to its branding-source sha256; `TestPagesCarryBranding` checks that each HTML page links the favicon set and the manifest and has the mark in its `<h1>`; `TestStaticContentTypes` checks the `.svg`, `.png`, `.ico` and `.webmanifest` content types (with `nosniff`) on both listeners.
     **Rootless Podman** is tested in `internal/idmap` (the `uid_map` parser and its shapes), `internal/docker` (the runtime guard: retries until verified, a mismatch is permanent, the guarded transport passes only `/_ping` and `/version` before that, Podman's extra event actions are ignored), `internal/compose` (refuses while unverified, its own version check passes), `internal/folderfix` (the consistent mapping allowed, host ids in reports, unmapped owners counted and refused per path, the SELinux label), `internal/hub` (the fixer gate per runtime, the Podman container-id roots, the create, enable and restore-as refusals, the SELinux relabel of template binds), `internal/templates` (`RootlessCompat` against the shared vectors; with `PORTCULLIS_TEMPLATES_DIR` set, every real template against `tests/runtime.txt`), `internal/doctor` (the five kinds, silent under Docker) and `internal/httpapi` (`GET /api/runtime`, `get_runtime` in `TestAdminToolsSameAsHTTP`, the `503` mapping, the Marketplace badges).
-    **Kubernetes** is tested in `internal/runtime/kube` (the translation, the ingress conversion, NetworkPolicies, helpers, the guard and its self-test, the admission vectors in CEL), `internal/templates` (the Kubernetes compatibility against the shared vectors) and `internal/hub` (`TestCreateRefusedOnKubernetes`, `TestRealTemplatesRuntimeClassification` against `tests/runtime.txt`). A separate step, **envtest (Kubernetes 1.33, the floor)**, runs `go test -tags envtest -run 'Admission|Translated|SelfTest|RoleIsEnough' ./internal/runtime/kube/` against a real API server (`setup-envtest` pinned by module version): the admission policies and their vectors, translated objects admitted, the self-test rejected only by its own binding, and the Hub's Roles being enough.
+    **Kubernetes** is tested in `internal/runtime/kube` (the translation, the ingress conversion, NetworkPolicies, helpers, the guard and its self-test, the admission vectors in CEL; in HA the priorities, *Runs on*, the HA tolerations and the core-namespace Role), `internal/templates` (the Kubernetes compatibility against the shared vectors) and `internal/hub` (`TestCreateRefusedOnKubernetes`, `TestRealTemplatesRuntimeClassification` against `tests/runtime.txt`). A separate step, **envtest (Kubernetes 1.33, the floor)**, runs every envtest-tagged test, `go test -tags envtest ./internal/runtime/kube/ ./internal/leader/` with no `-run` filter (about 2.5 min), against a real API server (`setup-envtest` pinned by module version): the admission policies and their vectors, translated objects admitted, the self-test rejected only by its own binding, and the Hub's Roles being enough. **High availability** adds envtest files of their own (build tag `envtest`): `internal/runtime/kube/envtest_ha_test.go` (`TestNodeadmTokenPolicy`: the bootstrap-token policy; `TestAdmissionPolicyObjectsNotJudged`), `TestHATraefikPeerOnlyUnderHAParams` and `TestHelperAndProbePodsAdmitted` in `envtest_test.go`, and `internal/leader/envtest_test.go` (`TestSecondHubNeverWrites`: two Hubs on one Lease): all of them in the same CI step. The HA packages (`internal/nodeadm`, `internal/nminus1`, `internal/meshplan`, `internal/servers`, `internal/doctor`'s HA kinds, `internal/leader`) run with the unit tests against their shared vectors (`nminus1_vectors.json`, `meshplan_vectors.json`, `site_roles_vectors.json`, `joincode_v2_vectors.json`, `nodeadm_api_vectors.json`, byte copies of core's where core authors them).
     **DNS hardening** is tested in `internal/domains` (the plan, apply and DNSSEC client calls against the fake domains service), `internal/hub` (`DomainPlan`, `MainDNSPlan`, `ApplyDomainDNS` and `EnableDomainDNSSEC`: sets validated, audit `domain.dns_apply` / `domain.dnssec_enable`, an AI caller needs the confirmation for signing; op keys `_domain.<name>` fail closed and DNS names never reach op paths, `TestDNSNamesNeverReachOpPaths`), `internal/httpapi` (the four routes and their MCP twins, `TestAdminToolsSameAsHTTP`) and `internal/doctor` (every DNS kind and its fingerprint's stability; the unknown-CA item is never `dns_caa_missing`, `TestDNSUnknownCANotCAAMissing`; `dns_unavailable` when the plans can't be read). The harness (`harness_dns_test.go`) seeds a fake domains service with every DNS panel row kind.
     `TestProtectedAccountsParity` reflects over `directory.Service` methods to check every user-targeting operation refuses `admin` and `portcullis-hub`.
 

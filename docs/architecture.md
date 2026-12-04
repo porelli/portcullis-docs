@@ -328,6 +328,60 @@ Native OIDC apps that need to reach Keycloak do so over HTTPS via the public URL
 
 DNS is configured as a wildcard record (`*.portcullis.example.com`), so all subdomains resolve to the same server IP. Traefik routes each subdomain to the correct container based on Docker labels.
 
+## High Availability (experimental)
+
+On [Kubernetes](operations/kubernetes.md), three or more machines form one
+k3s cluster with embedded etcd, joined by the node mesh `pcmesh`
+(WireGuard, `10.215.0.0/24`). With [high availability](operations/high-availability.md)
+on, each core piece survives the loss of one node:
+
+- **Traefik** runs on every ingress node; the **front door** keeps one DNS
+  address per healthy ingress node and orders the main domain's certificate.
+- **Keycloak**, **oauth2-proxy** and **group-gate** run as several replicas.
+- **Postgres** (CloudNativePG) has a synchronous standby; **Vault** has three
+  raft voters; the **session store** has a replica and three Sentinels.
+- **The Hub**, the **domains service** and **wg** run one copy each, on
+  Longhorn volumes with two replicas, and move after their node is fenced
+  (Self Node Remediation, `T_fence` 150 s).
+- **nodeadm** enrols and removes nodes; the **nodeagent** on every node keeps
+  the mesh and runs the probes.
+
+```mermaid
+graph TB
+    Internet -->|DNS: one address per healthy ingress node| T1 & T2
+
+    subgraph n1 ["node 1 (server)"]
+        T1[Traefik]
+        KC1[Keycloak]
+        PG1[(Postgres primary)]
+        V1[Vault voter]
+        HUB[Hub]
+    end
+    subgraph n2 ["node 2 (server)"]
+        T2[Traefik]
+        KC2[Keycloak]
+        PG2[(Postgres sync standby)]
+        V2[Vault voter]
+        FD[front door]
+    end
+    subgraph n3 ["node 3 (server, small)"]
+        V3[Vault voter]
+        S3[Sentinel]
+    end
+
+    PG1 -->|synchronous| PG2
+    V1 --- V2 --- V3
+    FD -->|DNS records| DNS[(DNS provider)]
+    n1 <-->|pcmesh| n2
+    n2 <-->|pcmesh| n3
+```
+
+Sign-in and the data stay at the primary site `main`; other sites add only
+front-door failover. The interfaces are in
+[contract §20](guides/integration-contracts.md#20-high-availability-new-ha),
+the security deltas in
+[Security & Hardening](operations/hardening.md#namespaces-operators-and-fencing-high-availability).
+
 ## Custom Attributes Flow
 
 Custom user fields (department, office, manager, etc.) defined in the Hub flow to apps in two ways:

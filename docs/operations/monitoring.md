@@ -85,6 +85,25 @@ The Vault metrics token is an orphan token without the default policy, with a
 `vault init` recreates it when less than a year is left (it raises the
 `token/` mount's max TTL to allow this).
 
+### Front-door metrics (high availability)
+
+The front door (`domains frontdoor`) serves on `:9106`:
+
+| Metric | Meaning |
+|--------|---------|
+| `portcullis_frontdoor_addresses{name}` | Addresses the name's set publishes |
+| `portcullis_frontdoor_unhealthy_published_seconds{name,address}` | How long a published address has been unhealthy (0 while healthy) |
+| `portcullis_frontdoor_site_healthy{site}` | 1 while an ingress node of the site is ok, else 0; a site that leaves the cluster loses its series |
+| `portcullis_frontdoor_blind_probers{site}` | Probers of the site whose last counted round was blind (their uplink lost) |
+| `portcullis_frontdoor_snapshot_ok` | 1 when the last round read nodeadm's snapshot; at 0 the site series are the last good round's (stale) |
+| `portcullis_frontdoor_certificate_expiry_timestamp_seconds` | When the main domain's certificate in `frontdoor-cert` expires (Unix seconds; 0 = none yet or unreadable). The leader renews it with 30 days left |
+
+Prometheus scrapes it as job `frontdoor` (the Service `frontdoor` :9106; file_sd `frontdoor-targets.json`, written by `./portcullis`: empty outside HA, so no TargetDown). Alert **`PortcullisFrontdoorCertExpiring`** (critical): the certificate expires in under 14 days, or there is none, for 1 h — the leader renews only a certificate of its current account, so a pending `ACME_STAGING` flip or a missing first order shows here (and in `./portcullis status`).
+
+The added domains follow the front door through the domains service: its
+problems (a stale or refused `frontdoor-status`, records it keeps) are
+Warning items of the domains' DNS plans and of the main domain's plan.
+
 ## Usage history
 
 The Hub's [Usage](hub.md#usage) page keeps one hour in memory. With the
@@ -146,8 +165,70 @@ series × 2 samples/min × 30 d ≈ 26 M samples, about 40 MB.
 | `PortcullisServerContainerUnhealthy` | A worker app's container (`app`, `service`) has failed its healthcheck for 5 min | warning |
 | `PortcullisStatusStale` / `PortcullisStatusProblems` | `status --textfile` did not run for 36 h / reported problems for 1 h | warning |
 
+The high-availability alerts are [below](#high-availability-alerts).
+
 Core CI runs `promtool test rules monitoring/prometheus/tests/alerts_test.yml`,
 which covers the main rules.
+
+## High availability alerts
+
+With [high availability](high-availability.md) on, Prometheus also scrapes
+**`nodeadm`** (job `nodeadm`, `:9105`, file_sd `nodeadm-targets.json`) and
+the front door (job `frontdoor`, [above](#front-door-metrics-high-availability)).
+Both target lists are `[]` outside HA, so nothing here fires there.
+Alertmanager runs as **two meshed replicas**, so alerts survive any one
+node.
+
+nodeadm's gauges:
+
+| Metric | Meaning |
+|--------|---------|
+| `portcullis_node_ready{node}` | 1 while the node is Ready |
+| `portcullis_quorum_voters{system,state}` | etcd, Vault and Sentinel voters, `state` `total` or `healthy` |
+| `portcullis_volume_robustness{volume}` | a replicated volume: 0 healthy, 1 degraded, 2 faulted, 3 unknown |
+| `portcullis_pg_sync_standbys` | Postgres' synchronous standbys |
+| `portcullis_fencing_ready{node}` | 1 while the node's fencing (watchdog, Self Node Remediation) is ready |
+| `portcullis_failover_total{kind}` | failovers seen (a new primary or leader) |
+| `portcullis_vault_active` | 1 while a Vault voter is active |
+| `portcullis_node_class{node,class}`, `portcullis_node_pressure{node,condition}`, `portcullis_node_allocatable_memory_bytes{node}`, `portcullis_node_requested_memory_bytes{node}` | the small-node pressure inputs |
+| `portcullis_nodeadm_snapshot_age_seconds`, `portcullis_nodeadm_start_time_seconds` | nodeadm itself |
+
+nodeadm drops its cluster gauges after a failed snapshot (absent, never
+stale-healthy). The Hub adds `portcullis_mesh_rtt_ms{from,to}` (job
+`hub-usage`), and `status --textfile` `portcullis_kube_stuck_replicas` and
+`portcullis_kube_stuck_replica{set,pod,node}` (replicas stuck on a gone
+server's local volume).
+
+| Alert | Fires when | Severity |
+|-------|-----------|----------|
+| `PortcullisNodeDown` | A node is NotReady for 1 min | warning |
+| `PortcullisQuorumAtRisk` | etcd, Vault or the Sentinels (2 or more voters configured) have exactly the healthy voters their majority needs, for 5 min: one more failure stops it | warning |
+| `PortcullisQuorumLost` | Fewer healthy voters than a majority, or nodeadm can't be scraped, for 2 min. `ha enable` says it may fire while the new voters start | critical |
+| `PortcullisVolumeDegraded` | A replicated volume is degraded or faulted for 10 min | warning |
+| `PortcullisPostgresNotSynchronous` | Postgres has no synchronous standby for 5 min: one more failure may lose the last writes | warning |
+| `PortcullisFailover` | A failover happened in the last 5 min (as designed) | info |
+| `PortcullisDNSFailoverStuck` | The front door has kept an unhealthy address published for 5 min | warning |
+| `PortcullisBackupStale` | No successful offsite backup for 26 h (HA only) | warning |
+| `PortcullisVaultNoActive` | No Vault voter is active for 2 min: no certificate is signed and new sign-in setups fail | critical |
+| `PortcullisSmallNodePressure` | A small node reports memory, disk or PID pressure, or its pods request more than 90 % of its memory, for 5 min | warning |
+| `PortcullisNodeadmBlind` | nodeadm's snapshots fail for over 90 s, or it started 3 times in 10 min, for 1 min: the other HA alerts can't fire (etcd without quorum looks like this) | critical |
+| `PortcullisFrontdoorCertExpiring` | [above](#front-door-metrics-high-availability) | critical |
+
+The 5-minute holds keep a planned rolling restart from raising warnings.
+An Alertmanager inhibit rule keeps `TargetDown` quiet for nodeadm while
+`PortcullisQuorumLost` says it is down.
+
+**Dashboard.** Grafana provisions **Portcullis HA Cluster** (uid
+`portcullis-ha-cluster`, folder Portcullis): nodes, quorum voters, volume
+health, Postgres' synchronous standbys, failovers, the sites (healthy,
+blind probers, mesh round trips) and the published addresses.
+
+**Dead-man's switch.** The `Watchdog` alert always fires. Set
+`ALERT_WATCHDOG_URL` ([Receivers](#receivers)) and Alertmanager calls it
+every minute; a service such as healthchecks.io (or your own) then tells
+you when the pings stop, which is the only way to notice from outside that
+the whole cluster is down. It is off by default: Portcullis makes no
+outbound call you didn't configure.
 
 ## Receivers
 
@@ -159,6 +240,7 @@ values so any character is safe. You can set several at once.
 |-----------|----------|
 | `ALERT_WEBHOOK_URL` | Generic webhook (Alertmanager JSON payload) |
 | `ALERT_NTFY_URL` | [ntfy](https://ntfy.sh) topic URL, sent with `?template=alertmanager` so ntfy formats the alert |
+| `ALERT_WATCHDOG_URL` | Dead-man's switch: the always-firing `Watchdog` alert is sent there every minute (and nothing else); unset = no call |
 | `ALERT_SMTP_SMARTHOST` (`host:port`), `ALERT_SMTP_TO`, optional `ALERT_SMTP_FROM` (default `portcullis@<domain>`), `ALERT_SMTP_USERNAME`, `ALERT_SMTP_PASSWORD`, `ALERT_SMTP_REQUIRE_TLS` (`true`) | Email |
 
 After changing them, run `./portcullis up`. It regenerates the file, and a
