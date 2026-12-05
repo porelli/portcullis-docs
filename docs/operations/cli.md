@@ -113,6 +113,7 @@ the core checkout: `./portcullis`. There are no other scripts.
 | | [`ha status`](#ha-status) | High availability: the checklist, quorum, nodes and guarantee |
 | | [`ha enable`](#ha-enable) | Turn high availability on (experimental; resumable) |
 | | [`ha repair-replicas`](#ha-repair-replicas) | Remake replicas stuck on a gone server's local volume |
+| | [`ha maintenance`](#ha-maintenance) | A planned reboot of one node: maintenance on / off |
 
 ---
 
@@ -1812,6 +1813,26 @@ is only shown (the single-node shape can't be green); step 10 requires it.
 During step 5 it prints "Monitoring may raise PortcullisQuorumLost until the
 new voters are ready." Details: [High Availability → Turning HA
 on](high-availability.md#turning-ha-on).
+
+### ha maintenance
+
+```
+portcullis ha maintenance <node> on|off [--confirm]
+```
+
+Kubernetes, high availability. A planned reboot of one node, through the
+Hub (`hub ha maintenance` in its pod; audited `ha.maintenance`, actor
+`host`). **On**: the node is cordoned, the Postgres primary moved off it,
+its pods drained under their disruption budgets, and its Longhorn copies
+evicted when every one of them has another storage node to go to. While
+the window holds, nodeadm never fences the node. **Off**: uncordoned, the
+eviction lifted. The window ends on its own 2 hours after it started
+(audited `ha.maintenance.expired`). Refused for a server when the Ready
+servers left would lose etcd's majority (the last server included); below
+3 servers left only with `--confirm`. Prints the window's end and what
+happened to Postgres and the storage. Details: [High Availability →
+Planned reboots and
+maintenance](high-availability.md#planned-reboots-and-maintenance).
 
 ### ha repair-replicas
 
