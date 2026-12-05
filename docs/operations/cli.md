@@ -322,8 +322,12 @@ Prints a health overview:
   ("<set>'s <pod> is stuck: its volume <claim> is on <node>, a server that's
   gone (./portcullis ha repair-replicas)"), fewer than 3 Ready servers
   ("kubernetes: <n> Ready server(s): below 3 servers there is no fault
-  tolerance…"), and Vault's raft autopilot not dropping dead voters;
-  `--json` adds `stuck_replicas`, `vault_autopilot` and `ha_servers`
+  tolerance…"), two members of a StatefulSet keeping their local volumes
+  on one server ("kubernetes: <set>'s <a> and <b> keep their local volumes
+  on one server, <node> (made before the free-server rule)…"; detection
+  only), and Vault's raft autopilot not dropping dead voters;
+  `--json` adds `stuck_replicas`, `vault_autopilot`, `ha_servers` and
+  `colocated_volumes`
 - compose services
 - Vault: sealed/active, CA expiry (root, YubiKey certificate CA, browser certificate CA), issued certs (both mounts), and YubiKey and browser certificates expiring within `CERT_EXPIRY_WARN_DAYS` (default 7) days (each person's newest of each kind; renewed or replaced on the Sign-in page)
 - Keycloak: realm, users, forward-auth client, and the passkey policy: the
@@ -1841,9 +1845,22 @@ CrashLoopBackOff after 5 restarts or more, `HA_PG_CRASHLOOP_RESTARTS`): its
 claim, pod and volume deleted, so CNPG re-clones it from the primary; never
 the primary or the target primary, under the same checks.
 
+A member is re-made only while a live, schedulable server holds no member
+of its set (checked again right before acting): two members' local volumes
+on one server would lose both with it. Without one, the member is refused
+("refused: add a server first, then repair"), nothing of it deleted; add a
+server (`./portcullis node add`), then run this again.
+
 | Option | Meaning |
 |--------|---------|
 | `--yes` | Don't ask (scripts); without a terminal `--yes` is required |
+
+| Exit status | Meaning |
+|-------------|---------|
+| 0 | Every allowed member repaired (or nothing stuck) |
+| 1 | A repair failed, or nothing allowed to repair (see the refusals) |
+| 2 | Usage error |
+| 3 | Refused: add a server first (no failure; at least one member had no free server; the others were repaired) |
 
 **Safety rules beyond the help text** (from the code):
 
@@ -1855,7 +1872,11 @@ the primary or the target primary, under the same checks.
   schedulable server holds a member of <set>): add a server first, then
   repair`, and records `refused: no free server (add a server first, then
   repair)`. So right after a lost server's revoke in a 3-server cluster,
-  Vault's member is refused until a new server joins.
+  Vault's member is refused until a new server joins. When such refusals
+  are all that's left (nothing failed), the run ends with `refused: add a
+  server first, then repair: <set>/<pod>, …` on stderr, no `ERROR:` line,
+  and exit status 3; a real failure next to them is still `ERROR: a repair
+  failed` and exit 1.
 - **Postgres:** refused for the current or the target primary ("it is
   Postgres's primary (never repaired: CNPG fails it over first)") and with
   fewer than two ready instances; re-checked right before acting (a failover
