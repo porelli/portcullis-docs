@@ -1614,6 +1614,84 @@ gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-k3d -f runner=builder -f ke
 gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f keep=true -f scenarios=ha_vm_partition
 ```
 
+### Golden VM snapshots (`vm_base`)
+
+`e2e-ha-vm`'s `vm_base` input picks its starting point:
+
+- **`fresh`** (the default): reset, prepare and install the four VMs from
+  scratch (about 45 minutes before the first drill). **The final proof
+  before a merge is always a `fresh` run.**
+- **`golden`**: the newest golden snapshot set whose harness
+  (`e2e-ha-vm-setup.sh`, `tests/e2e/ha/`, `kube/ha/`) and k3s pin match the
+  checkout is restored, then the keep mode's `up` brings it to the run's code
+  (images rebuilt, this commit's files over the restored tree, the harness
+  patches, `./portcullis up`). No compatible set, or a restored install that
+  isn't healthy within 25 minutes: the fresh install instead (the step
+  summary says why).
+- **`refresh`**: a fresh install becomes a new golden set (no drills).
+
+Both need `runner=builder` and can't be combined with `keep=true`
+(`jobs-input` refuses).
+
+**How a set is made** (`.github/ci/e2e-ha-vm-golden.sh save`): the install
+must be healthy (the keep mode's check); every VM's next boot is held dark
+(`e2e-ha-host hold`: nothing starts and the node is cut until the harness
+lights it); the four Lightsail instances are stopped together (a clean
+shutdown) and snapshotted, each snapshot tagged `portcullis-ci=ha-vm-golden`
+with the set id, the VM, the commit and the keep stamp's harness hash and
+k3s pin. Then the VMs are started and lit, and the cold start must be
+healthy within 25 minutes before the set counts (otherwise its snapshots are
+deleted and the step fails: a restore starts the same way). Then pruning
+keeps the newest complete set and the one before it and deletes every other
+golden snapshot (an incomplete set once it is a day old).
+
+**How a restore works** (`restore`): Lightsail can't restore in place, so
+each instance is deleted and made again from its snapshot with the same
+name, zone and bundle, its static IP attached again and its firewall rules
+put back (read from the instance just before). The static IP keeps the
+public address, so the inventory and the host-key secrets stay valid; the
+host keys come back with the disk, and every key a restored VM offers must
+be one of the pinned `E2E_HA_VM_KNOWN_HOSTS`, or the restore fails. A
+recreated instance gets a **new private address**, while the installed
+cluster and the inventory name the old one: the inventory's private
+addresses stay the VMs' LAN identities, and the LAN shim
+(`tests/e2e/ha/vm-lan.sh`, `/usr/local/sbin/e2elan` + `e2elan.service` on
+each VM) maps them onto the current ones — a WireGuard link (UDP 51899)
+between the current private addresses of each site's VMs, the identities
+routed through it. The drills' faults match addresses and ports on every
+interface, so partitions cut the shim's traffic too. A reset keeps the shim.
+Then every VM is lit, Pebble's new root (it keeps its state in memory) is
+trusted again, and `keep-check` says `up`. `plan` is a read-only dry run of
+`restore` (which set, and per VM what it would do; no address or id).
+`tests/test_ha_vm_golden.sh` runs `plan`, `restore` and `prune` against a
+fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
+
+**Access.** Keyless: GitHub OIDC into the role in the secret
+`AWS_CI_LIGHTSAIL_ROLE_ARN`, which trusts only `workflow_dispatch` runs of
+`ci.yml` and can only stop / start / delete / snapshot / restore Lightsail
+instances tagged `portcullis-ci=ha-vm` and golden snapshots, in the two test
+regions. Tags are passed only at creation (`lightsail:TagResource` is
+allowed only where the resource already carries that very tag, which holds
+at creation and never for an instance outside the set), static IPs are named
+by exact ARN, and the VMs' tag itself is an admin step. The repo variable
+`E2E_HA_VM_LIGHTSAIL` names the four instances (`{"vm1": {"region": …,
+"instance": "pc-ha-…"}, …}`).
+
+**One-time setup (admin).** `AWS_PROFILE=<admin> .github/ci/e2e-ha-vm-golden.sh
+static-ips` allocates and attaches a static IP to each VM that has none.
+Attaching one **changes the VM's public address**: afterwards update the
+`E2E_HA_VM_INVENTORY` and `E2E_HA_VM_KNOWN_HOSTS` secrets, the VMs'
+firewall rules that list the members' addresses, and run a fresh install (an
+installed cluster names the old addresses). Then
+`AWS_PROFILE=<admin> .github/ci/ec2-runner/aws-setup.sh --tag-ha-vms` (tags
+the VMs and puts the static IPs' ARNs into the role) and one `vm_base=refresh`
+run.
+
+```
+gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f vm_base=refresh
+gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f vm_base=golden
+```
+
 ### `e2e-ssh` (SSH access and the CLI)
 
 The stack plus the Hub and two local sshd containers on `portcullis-proxy`
@@ -1894,6 +1972,72 @@ repos/porelli/<repo>/actions/runners/registration-token`, one registration
 each). Removal: `sudo .github/ci/local/runner/uninstall.sh`, then delete the
 registrations (`gh api repos/porelli/<repo>/actions/runners` →
 `gh api -X DELETE repos/porelli/<repo>/actions/runners/<id>`).
+
+### On-demand EC2 runners (`runner: ec2`)
+
+`gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-k3d -f runner=ec2
+[-f ec2_type=c7i.4xlarge]` runs `e2e-ha-k3d` **sharded** over parallel
+EC2 runners, one k3d HA cluster each, plus the sites cluster
+(`e2e-ha-k3d-sites`'s scenario) on one more; `-f jobs=e2e-ha-k3d-sites` runs
+the sites leg alone, and a `scenarios` input runs only the shards that hold a
+named scenario. Every other job of such a run uses GitHub's runners, and
+`e2e-ha-vm` doesn't run. Only a `workflow_dispatch` can pick `ec2`: every
+EC2 job's `if` starts with it, and the AWS roles trust nothing else.
+
+- **Shards:** `.github/ci/e2e-ha-k3d-shards.json`, balanced by measured
+  scenario + settle minutes (three shards of about 19–20 minutes each out of
+  58). `.github/ci/ec2-runner/plan.py check` (and `tests/test_ci_ec2.py`)
+  require every `e2e_ha.py` main scenario in exactly one shard, each shard
+  closed under the scenarios' `needs()`. The admission vectors run on the
+  first shard.
+- **Jobs:** `ec2-plan` (the legs and a runner label unique to the run and
+  attempt, with a random part, so no other run or workflow can take the
+  runner) → `ec2-start` (per leg: a short-lived installation token of the
+  runner GitHub App, AWS through GitHub OIDC, then
+  `machulav/ec2-github-runner` pinned by commit: a just-in-time, single-job
+  runner; spot first, on-demand if spot fails) → `e2e-ha-k3d-ec2` (per leg on
+  its runner: `e2e-ha-k3d`'s or the sites job's steps, plus a CPU / memory
+  sampler whose peaks go into the step summary) → `ec2-stop` (`always()`:
+  every instance of the run terminated by its tags, its runner registrations
+  removed).
+- **The instance:** the pinned Ubuntu 26.04 AMI (`EC2_RUNNER_AMI` in
+  `ci.yml`, from Canonical's SSM parameter; `.github/ci/ec2-runner/ami.sh`
+  says when a newer one exists), IMDSv2 only with hop limit 1 (containers
+  can't reach the metadata service), no instance profile (no AWS
+  credentials on the machine), a security group with no inbound rule at all
+  (the runner only dials out), 150 GB gp3, tags `portcullis-ci=runner`, the
+  run and the leg. The pre-runner script `.github/ci/ec2-runner/bootstrap.sh`
+  first runs `shutdown -h +240` (a runner nobody tears down powers off
+  within 4 hours), then installs what the HA k3d jobs use from GitHub's image
+  (Docker + buildx + compose, git, jq, yq at its pin, Python, the NSS tools)
+  and the `runner` user.
+- **The reaper:** `.github/workflows/ec2-reaper.yml`, hourly (and by hand),
+  terminates every `portcullis-ci=runner` instance launched more than 5
+  hours ago, in any state, and removes offline CI runner registrations
+  whose run has completed.
+- **AWS (keyless):** GitHub OIDC; the repository's subject claim is
+  customised to `repo`, `context`, `event_name`, `job_workflow_ref`, so the
+  roles match the event and the workflow file. `portcullis-ci-ec2`
+  (`AWS_CI_EC2_ROLE_ARN`) trusts only `workflow_dispatch` runs of `ci.yml`:
+  `RunInstances` only from the pinned AMI, into the runner security group
+  and the default VPC, with the tag, IMDSv2 required (hop limit ≤ 1), no
+  instance profile, an instance type from the allowlist (the `ec2_type`
+  choices); tags only at launch; terminate and console output only on
+  tagged instances. `portcullis-ci-reaper` (`AWS_CI_REAPER_ROLE_ARN`)
+  trusts the reaper's schedule on `main` and its dispatch: describe and
+  terminate tagged instances only. Neither trusts a `pull_request` or a
+  fork. The role ARNs and the runner network (`EC2_RUNNER_NETWORK`) are
+  repository **secrets**, not variables: the repository is public and a
+  variable would print the account id in the logs.
+  `.github/ci/ec2-runner/aws-setup.sh` (run by an admin with their own
+  profile) makes or updates all of it and the secrets; the IAM documents are
+  in `.github/ci/ec2-runner/aws/`.
+- **The GitHub App** (the runner registrations): installed only on
+  `porelli/portcullis`, repository permissions Administration read and
+  write and Metadata read, no webhook; its App ID and private key are the
+  secrets `RUNNER_APP_ID` and `RUNNER_APP_PRIVATE_KEY`.
+  `actions/create-github-app-token` (pinned) mints a one-hour installation
+  token per job.
 
 ## Templates CI
 
