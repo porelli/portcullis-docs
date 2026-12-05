@@ -1652,12 +1652,23 @@ See [Upgrading & Releases](upgrading.md#core-releases).
 
 ### Dependabot
 
-`.github/dependabot.yml` proposes weekly, grouped updates for:
+`.github/dependabot.yml` proposes weekly, grouped updates. Each ecosystem has
+one entry covering all of its directories, with two groups: one for the
+majors and one for everything else (patch, minor, digest-only). A week
+brings at most two PRs per ecosystem, and a major never holds the
+auto-mergeable updates back. Core covers:
 
-- the compose images
-- the enroll Dockerfile and Go modules
+- the compose images (Postgres majors are ignored: they need a data upgrade)
+- every Go service's Dockerfile, plus nodeadm's, the SNR patch's,
+  mail-fake's and group-gate's, in one PR, so the golang builder moves
+  everywhere at once
+- every Go module
 - the GitHub Actions
-- the e2e Python requirements
+- the group-gate and e2e Python requirements
+
+The templates repo groups the same way: every template's images in one
+docker-compose entry, and the validator and sign-in e2e Python requirements
+in one pip entry.
 
 Image constants in the CLI and inline images in workflows are not covered by
 Dependabot. They are still checked by the pin-enforcement step.
