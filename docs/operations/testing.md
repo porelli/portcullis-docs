@@ -1731,8 +1731,10 @@ and cleans up after itself:
 - **Isolation.** Every run is its own privileged Ubuntu 24.04 system
   container `pcci-<job>-<id>` (`.github/ci/local/Dockerfile`: systemd, its
   own dockerd, user `runner` 1001 with passwordless sudo, Docker CE + buildx +
-  compose, jq, yq, shellcheck, python3, gcc, Node.js LTS, Playwright's
-  system packages) on its own bridge network (`10.250.<n>.0/24`), 4 CPUs /
+  compose, jq, yq, shellcheck, openssh-client (the breakglass tests'
+  `ssh-keygen`), python3, gcc, Node.js LTS, Playwright's system packages;
+  `tests/lint_runner_image.sh`, in unit-tests, fails when the tests call a
+  tool the image doesn't install) on its own bridge network (`10.250.<n>.0/24`), 4 CPUs /
   16 GB like a GitHub runner (`--cpus` / `--memory`); `/tmp`, `/srv` and the
   workspace are volumes (ext4 with ACLs, as on GitHub) and dockerd's
   data-root is `/var/lib/docker-store/docker` (a container's mountinfo names
