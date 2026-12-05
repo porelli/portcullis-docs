@@ -1501,7 +1501,10 @@ before anything prints them), never in an artifact, and removed by an
   run's outcome, never its old pods (R36-21: a gate skip exits 0),
   `ha_vm_lose_small` (the third server lost under 60 sign-ins, at most 3
   fail), `ha_vm_rolling_upgrade` (300 sign-ins through rolling restarts, at
-  most 5 fail), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
+  most 5 fail), `ha_vm_maintenance_reboot` (a server in maintenance — `ha
+  maintenance <node> on --confirm` — is cordoned, its window shown, and
+  reboots under 60 sign-ins, at most 3 failing: no SelfNodeRemediation for
+  it and exactly one new boot; `off` uncordons it), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
   `ha_vm_nat_relay`, `ha_vm_front_door_node`,
   `ha_vm_front_door_nodeadm_one_node`, `ha_vm_cert_renew_leader_move`,
   `ha_vm_interrupted_removal`, `ha_vm_revoke_restarts` (an agent's and a

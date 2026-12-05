@@ -1329,6 +1329,13 @@ host-network pods" above).
   `portcullis.io/small` and `nodeadm.portcullis/unlabelled`. Without the
   policy's params ConfigMap every node write of nodeadm's is refused (fail
   closed).
+- **The agents' peer rule.** `minPeersForRemediation` is pinned to **1**
+  (SNR v0.13.0's default, the value every passing VM drill ran with) in
+  `kube/ha/fencing/config.yaml`, and the agent policy accepts only that
+  value (`MIN_PEERS_FOR_REMEDIATION` `1`), so an SNR upgrade can't change
+  it silently. Open question (follow-up): whether an isolated server of a
+  cluster with no agent node fences itself at 1; it needs its own VM drill
+  before any change.
 - **Fencing residuals (accepted).** Self Node Remediation's manager
   ServiceAccount can fence any node: it may put the out-of-service taint (by
   design) and writes the remediation status; its pods run on non-small
