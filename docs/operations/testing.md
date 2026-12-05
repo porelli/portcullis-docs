@@ -1430,7 +1430,13 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
   `ha_dns_failover_nodeadm_node` (nodeadm's own node: within 45 s of
   nodeadm Ready again, 150 s overall), `ha_sentinel_node_cut` (a Sentinel's
   node cut: 30 sign-ins right after, at most 3 failing or taking over 10 s:
-  the oauth2-proxies reach only ready Sentinels, R36-16), `ha_rebalance` (every replicated
+  the oauth2-proxies reach only ready Sentinels, R36-16), `ha_sentinel_stale`
+  (HA follow-ups 3, item A: every Sentinel forgets the master, two monitor it
+  again and one the replica — equal config epochs, the state Valkey's
+  Sentinel never leaves by itself; the monitor settings piped inside the
+  pod, never on argv: that Sentinel not ready within 20 s, restarted, all
+  three on the master within 90 s, at most 3 of 30 sign-ins failing),
+  `ha_rebalance` (every replicated
   core pod without a claim packed onto one server by cordoning the others
   and deleting their pods, then uncordoned: the descheduler spreads them
   again within 10 min, at most 3 of the sign-ins made meanwhile failing) and
@@ -1480,8 +1486,10 @@ before anything prints them), never in an artifact, and removed by an
   nodes) pods on one node — Ready, schedulable, matching its node affinity
   and tolerated taints — the error naming the node; core Task 36 ruling
   R36-15, after VM run 47078922967 lost sign-in to a node holding two
-  Keycloak replicas and the session store's master), CNPG at 3/3 and no
-  Longhorn volume degraded or faulted, attached or not. A settle that
+  Keycloak replicas and the session store's master), CNPG at 3/3, the
+  session store one view (all three Sentinels name one pod, which says
+  `role:master`, the other `role:slave`: HA follow-ups 3, item A; k3d's
+  settle too) and no Longhorn volume degraded or faulted, attached or not. A settle that
   doesn't get there within its window **fails the drill before it** (ruling
   R36-17: a cascade fails where it started), with a failure snapshot of that
   moment (`failure-<drill> settle`); fail-fast stops there. A settle that finds CNPG below 3/3 with a
@@ -1504,7 +1512,14 @@ before anything prints them), never in an artifact, and removed by an
   most 5 fail), `ha_vm_maintenance_reboot` (a server in maintenance — `ha
   maintenance <node> on --confirm` — is cordoned, its window shown, and
   reboots under 60 sign-ins, at most 3 failing: no SelfNodeRemediation for
-  it and exactly one new boot; `off` uncordons it), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
+  it and exactly one new boot; `off` uncordons it), `ha_vm_sentinel_stale`
+  (as k3d's `ha_sentinel_stale`, 30 sign-ins), `ha_vm_sessions_master_reboot`
+  and `ha_vm_sessions_replica_reboot` (HA follow-ups 3, item A: the session
+  store master's — then the replica's — node rebooted, not in maintenance,
+  never vm1: a Sentinel failover swaps the roles first; 60 sign-ins paced
+  one per 3 s so they span the shutdown, the failover and the boot, at most
+  3 failing; back — a new boot, no remediation open, Ready — the store is
+  one view again within 3 min and a sign-in works), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
   `ha_vm_nat_relay`, `ha_vm_front_door_node`,
   `ha_vm_front_door_nodeadm_one_node`, `ha_vm_cert_renew_leader_move`,
   `ha_vm_interrupted_removal`, `ha_vm_revoke_restarts` (an agent's and a

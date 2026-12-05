@@ -1384,7 +1384,8 @@ host-network pods" above).
   is also in the 0600 configs beside it — `masterauth` in `valkey.conf`,
   `sentinel sentinel-pass` in `sentinel.conf`, `sentinel auth-pass` in
   `sentinel-monitor.conf` — and so in the Secret `secrets-sessions-ha`, which
-  only the Valkey and Sentinel pods mount, in each Sentinel's own rewritten
+  only the Valkey and Sentinel pods mount (a Sentinel's own container since
+  HA follow-ups 3: its start writes the config at every container start), in each Sentinel's own rewritten
   config on its `/data` volume, and in those pods' environment
   (`VALKEYCLI_AUTH`, for the start guard and the probes).
 - **Vault in HA.** Three raft voters, no Kubernetes service registration
