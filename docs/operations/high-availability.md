@@ -207,7 +207,9 @@ already enrolled is revoked, never just voided.
   version`).
 - **Forwarded endpoint** (`--public-endpoint <ipv4>:<port>`): the node is
   behind NAT and the router forwards that UDP port to its UDP 51830. The
-  first node of a site needs one reachable node ([Sites](#sites)).
+  first node of a site needs one reachable node ([Sites](#sites)); without
+  the flag its own address is checked at its enrolment (open UDP 51830 to
+  it).
 
 A cluster node's settings in the Hub are its **name only**. A name that was
 revoked can't be used again (its old kubelet certificate still names it):
@@ -753,13 +755,20 @@ narrow:
   each other through it. A new endpoint counts as reachable only once a node
   at another site proves it with a handshake (within 2 minutes; the page
   says "its endpoint isn't confirmed yet" until then). While a node joins,
-  only the endpoint given with `--public-endpoint` counts (a public address
-  it finds on its own counts once it has joined): so the **first node of a
-  new site needs `--public-endpoint`**, even a cloud node, unless the site
-  already has a reachable node. Without it, `node add` refuses at once, before any
-  join code: "site <s> has no node reachable on UDP 51830: add its first
-  node with --public-endpoint <public ipv4>:<port> (a UDP port forwarded to
-  it; a public address the node finds itself isn't used while it joins)". Endpoints are judged only while a node at
+  only the endpoint given with `--public-endpoint`, or the one its enrolment
+  verified, counts (a public address it finds on its own counts once it has
+  joined). The **first node of a new site without `--public-endpoint`**
+  (a cloud server behind 1:1 NAT, say: AWS, Lightsail) gets its address
+  **checked at its enrolment**: the address it connects from, on UDP 51830,
+  is sent a one-time challenge by a node at another site, which only the
+  joining machine can answer (with a key it sent inside the enrolment).
+  Answered, that address is its endpoint, as `--public-endpoint` would have
+  been. Not answered (the port isn't open to it, a NAT that maps ports, no
+  node at another site to check from), the join stops with: "site <s> has
+  no node reachable on UDP 51830: add its first node with --public-endpoint
+  <public ipv4>:<port> (a UDP port forwarded to it): <why>" — nothing is
+  released, and the code can be used again for 15 minutes once the port is
+  open. An endpoint is never trusted without the check. Endpoints are judged only while a node at
   another site can judge them; with none, each keeps its last verdict.
 - **Round trips.** Measured over the mesh (the 95th percentile of 20
   rounds): a server needs 100 ms or less to every server, an agent 250 ms or

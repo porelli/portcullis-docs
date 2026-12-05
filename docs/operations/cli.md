@@ -1686,7 +1686,10 @@ class default to the Hub's suggestion, site to `main`.
 port to its UDP 51830 (the node mesh): the router's public IPv4 address and
 that port. The first node of a site needs one reachable on UDP 51830 (a
 cloud node, or one forwarded port); the Hub offers this endpoint to the
-other sites and keeps it once a handshake from another site proves it. A
+other sites and keeps it once a handshake from another site proves it.
+Without the flag, the first node of a new site has the address it connects
+from checked at its enrolment (a challenge on UDP 51830 from a node at
+another site); unanswered, its join stops naming this flag. A
 name that was revoked can't be used again (its old kubelet certificate still
 names it): pick another id.
 

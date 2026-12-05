@@ -1522,7 +1522,11 @@ before anything prints them), never in an artifact, and removed by an
   one view again within 3 min and a sign-in works), `ha_vm_site_uplink_down`, `ha_vm_site_down`,
   `ha_vm_nat_relay`, `ha_vm_front_door_node`,
   `ha_vm_front_door_nodeadm_one_node`, `ha_vm_cert_renew_leader_move`,
-  `ha_vm_interrupted_removal`, `ha_vm_revoke_restarts` (an agent's and a
+  `ha_vm_interrupted_removal` (vm4 then joins its empty site again
+  **without `--public-endpoint`**, HA follow-ups 3, item B: with UDP 51830
+  dropped on it the join is refused with R36-14's text and nothing
+  registers; open again, the same code joins and every main node's stored
+  plan dials it at its public address), `ha_vm_revoke_restarts` (an agent's and a
   server's revoke, the token rotations, `ha repair-replicas` refusing with
   "add a server first, then repair" until a fresh server joins, then
   repairing) and `ha_vm_etcd_remove_member`.
