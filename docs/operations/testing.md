@@ -1529,7 +1529,13 @@ before anything prints them), never in an artifact, and removed by an
   plan dials it at its public address), `ha_vm_revoke_restarts` (an agent's and a
   server's revoke, the token rotations, `ha repair-replicas` refusing with
   "add a server first, then repair" until a fresh server joins, then
-  repairing) and `ha_vm_etcd_remove_member`.
+  repairing), `ha_vm_etcd_remove_member` and `ha_vm_cut_list_at_start` (HA
+  follow-ups 3, item C: vm1 — the adopted first node — and vm2 are each
+  made to hold a key `ha_vm_revoke_restarts` revoked, as a node that missed
+  that revoke would: the key off its revoked list, its peer back in the
+  stored plan and in pcmesh; its nodeagent restarted, the peer is gone
+  within 2 min, the key revoked again, and its log shows the signed cut
+  list removing it).
 - **Reviewed deviations:** a power-off is a held-dark sysrq reboot (no cloud
   credentials in CI); the first VM (the CLI and the fixtures) is never cut;
   a fencing drill never reuses a node fenced within nodeadm's 20-minute

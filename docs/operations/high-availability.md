@@ -608,6 +608,14 @@ says what is pending and exits 1; `nodeadm` finishes on its own.
   resets the machine. Nothing of the cluster runs there afterwards, and
   nothing is uninstalled (the machine may be lost or hostile). **Wipe it
   (reinstall its OS) before it joins again**, under a new id.
+- **A node that was off during a revoke** still has the revoked node as a
+  mesh peer when it comes back. At every start its nodeagent fetches
+  nodeadm's **signed cut list** (the nodes nodeadm cut off the mesh) and
+  drops those peers at once, before the Hub sends it a new plan. It trusts
+  the list only when nodeadm's own certificate signed it, under the CA the
+  node pinned when it joined, and only a fresh one; it only ever removes
+  peers from it. Until a list it can check arrives (nodeadm unreachable),
+  it changes nothing and asks again every minute.
 - **In a 3-server cluster** a dead server's revoke runs the survivors'
   restarts with no quorum margin: it may fence one survivor once, and
   recovers.
