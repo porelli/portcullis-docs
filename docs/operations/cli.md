@@ -1833,7 +1833,12 @@ eviction lifted. The window ends on its own 2 hours after it started
 (audited `ha.maintenance.expired`). Refused for a server when the Ready
 servers left would lose etcd's majority (the last server included); below
 3 servers left only with `--confirm`. Prints the window's end and what
-happened to Postgres and the storage. Details: [High Availability →
+happened to Postgres and the storage. On the node nodeadm runs on, nodeadm
+finishes everything first, answers, and only then moves to another server;
+the command waits until the new nodeadm shows the window. An answer cut off
+(the Hub's own pod was on that node, or nodeadm moved) is asked again of
+the Hub that answers now, for up to 10 minutes: both directions can be run
+again safely. Details: [High Availability →
 Planned reboots and
 maintenance](high-availability.md#planned-reboots-and-maintenance).
 
@@ -1873,7 +1878,19 @@ A member is re-made only while a live, schedulable server holds no member
 of its set (checked again right before acting): two members' local volumes
 on one server would lose both with it. Without one, the member is refused
 ("refused: add a server first, then repair"), nothing of it deleted; add a
-server (`./portcullis node add`), then run this again.
+server (`./portcullis node add`), then run this again. A Postgres instance
+on a gone server is refused the same way while every live server Postgres
+may run on already holds an instance (CNPG keeps one per server). When the
+only refusals are these, it prints `refused: add a server first, then
+repair: ...` and exits 3, never `ERROR`.
+
+Before it plans, it brings the webhooks' allowed sources up to date: the
+network policies of Longhorn's webhook and instance managers and of the
+CloudNativePG and cert-manager webhooks name each server's addresses, so a
+server that joined after HA was turned on (or came back under a new name)
+is let in. Without that, Longhorn refuses its API server and a volume never
+gets its third copy back there. Every `./portcullis up` with HA on does the
+same.
 
 | Option | Meaning |
 |--------|---------|
