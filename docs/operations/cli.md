@@ -1880,7 +1880,10 @@ PANIC or FATAL from the startup process) and its own server (where its
 volume is) is Ready; this is read again right before acting. An instance
 on a gone server is then repaired in the same run, first, without waiting
 for its replacement: CNPG makes new instances only once every instance
-answers, so the run's last repair waits for all of them.
+answers, so the run's last repair waits for all of them. While that
+instance is refused (no free server), the re-clone is refused as well,
+named and recorded ("waits for <instance>"), with exit 3: deleting it then
+would leave Postgres a member short with nothing to come back.
 
 A member is re-made only while a live, schedulable server holds no member
 of its set (checked again right before acting): two members' local volumes
