@@ -1494,7 +1494,16 @@ before anything prints them), never in an artifact, and removed by an
   R36-17: a cascade fails where it started), with a failure snapshot of that
   moment (`failure-<drill> settle`); fail-fast stops there. A settle that finds CNPG below 3/3 with a
   replica crash-looping runs `ha repair-replicas --yes` once, as the
-  runbook says (R36-19).
+  runbook says (R36-19). Placing a singleton on a node before a cut
+  (`place()`) never cordons: the other servers get the harness's own
+  NoSchedule taint `e2e.portcullis.io/placing` (not a CNPG drain taint), and
+  a Postgres primary on that node is switched to a replica elsewhere first.
+  A cordon made CNPG switch its primary onto the node about to be cut, and
+  the failover then reused the new primary's timeline number (VM runs
+  47758397454, 47818025633). `ha_vm_revoke_restarts` accepts a standby
+  crash-looping after a failed recovery on its own live node among the
+  stuck replicas: `repair-replicas` must re-clone it, or name it as waiting
+  until the re-join.
 - **Drills** (`tests/e2e/e2e_ha_vm.py`, `e2e-ha-vm-chaos.sh`):
   `ha_vm_pebble_issue_sni`, `ha_vm_same_site_reach`, `ha_vm_partition` (the
   minority resets itself within `T_fence`; its writes after the cut never
