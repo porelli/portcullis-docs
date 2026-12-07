@@ -1872,7 +1872,15 @@ each new instance ready (up to 10 min) before the next. The same for a
 Postgres replica crash-looping on a live server (its `postgres` container in
 CrashLoopBackOff after 5 restarts or more, `HA_PG_CRASHLOOP_RESTARTS`): its
 claim, pod and volume deleted, so CNPG re-clones it from the primary; never
-the primary or the target primary, under the same checks.
+the primary or the target primary, under the same checks. With **only the
+primary ready**, a crash-looping replica is re-cloned only when its previous
+`postgres` container's log shows a failed recovery as a standby
+(`pg_controldata` "shut down in recovery" or "in archive recovery", and a
+PANIC or FATAL from the startup process) and its own server (where its
+volume is) is Ready; this is read again right before acting. An instance
+on a gone server is then repaired in the same run, first, without waiting
+for its replacement: CNPG makes new instances only once every instance
+answers, so the run's last repair waits for all of them.
 
 A member is re-made only while a live, schedulable server holds no member
 of its set (checked again right before acting): two members' local volumes
