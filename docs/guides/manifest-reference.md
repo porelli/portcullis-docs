@@ -1720,8 +1720,8 @@ nothing).
 so the Hub can upgrade its data when a template version moves it to a new
 major ([contracts §13.19](integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades);
 admins: [Upgrading a database](../operations/database-upgrades.md)). The
-templates' lint requires an entry for every PostgreSQL server with a data
-volume.
+templates' lint requires an entry for every PostgreSQL, MariaDB or MySQL
+server with a data volume.
 
 ```yaml
 databases:
@@ -1737,14 +1737,14 @@ databases:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `service` | service | Yes | The database server's compose service: the official `postgres` image |
-| `engine` | `postgres` | Yes | More engines come with later plans |
-| `major` | integer | Yes | The major this version runs: the image tag's (`18.7-alpine` → 18) |
+| `service` | service | Yes | The database server's compose service: the official `postgres`, `mariadb` or `mysql` image |
+| `engine` | `postgres`, `mariadb`, `mysql` | Yes | More engines come with later plans |
+| `major` | integer, or a quoted release series | Yes | The major this version runs: the image tag's (`18.7-alpine` → 18; MariaDB and MySQL their release series, quoted: `"11.8"` for `11.8.10`, `"8.4"` for `8.4.13.1`) |
 | `volume` | volume key | Yes | Its data volume |
-| `data_path` | path | Yes | The volume's mount target: `/var/lib/postgresql` for 18 and later, `/var/lib/postgresql/data` before (the official images' layouts; PGDATA, if set, must be the default) |
+| `data_path` | path | Yes | The volume's mount target: `/var/lib/postgresql` for 18 and later, `/var/lib/postgresql/data` before (the official images' layouts; PGDATA, if set, must be the default); MariaDB and MySQL `/var/lib/mysql` |
 | `runs_with` | list of majors | No (default `[major]`) | Majors the app of this version works with. An older one listed here lets an instance keep running on its old server, pinned, until it is upgraded |
-| `upgrade_from` | list of majors | No | Majors this version can upgrade from (each a hop the helper images carry: today 16 → 18 and 17 → 18) |
-| `method` | `pg_upgrade` | No | The default and only method for now |
+| `upgrade_from` | list of majors | No | Majors this version can upgrade from. PostgreSQL: each a hop the helper images carry (today 16 → 18 and 17 → 18). MariaDB: the previous series, or the previous LTS (11.8 → 12.3); MySQL: the previous LTS (8.4 → 9.7) or an innovation release. A longer path lists every series on the way (`["11.4", "11.8"]` for 12.3) |
+| `method` | `pg_upgrade`, `server_upgrade` | No | The engine's only method, the default: PostgreSQL `pg_upgrade`, MariaDB and MySQL `server_upgrade` (the new server's own upgrade) |
 | `clients` | list of services | No | Services on the same image (one-shot tools): they move with the server |
 | `database_only_backup` | boolean | No | The upgrade may offer a backup of the database volumes only (big apps) |
 | `verify` | list of `{hook}` | No | Hooks with `when: [db_upgraded]` that check the app after an upgrade |
@@ -1760,6 +1760,13 @@ image to a new major fails the `db-major-guard` lint until it also:
    version really works with it (the upgrade test checks it);
 4. moves the mount to the new major's `data_path` (PostgreSQL 18:
    `/var/lib/postgresql`, PGDATA `/var/lib/postgresql/18/docker`).
+
+For MariaDB and MySQL the release series is the major: the guard treats
+any new series as a new major (Dependabot calls 12.0 → 12.1 a minor; it
+is a new series all the same). `MARIADB_AUTO_UPGRADE` may stay on: the Hub
+never starts a new series on old data (it pins the old server, or keeps
+the previous template version, until the upgrade), so the image's own
+upgrade only ever runs for a patch release of the same series.
 
 The template's database upgrade test (`tests/dbupgrade.sh <template>`,
 run by Test Apps for such PRs) starts the old version, upgrades its data
