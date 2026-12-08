@@ -1670,7 +1670,8 @@ there (Ubuntu 24.04 often doesn't), a keyscan from another network
 **How a set is made** (`.github/ci/e2e-ha-vm-golden.sh save`): the install
 must be healthy (the keep mode's check); every VM's next boot is held dark
 (`e2e-ha-host hold`: nothing starts and the node is cut until the harness
-lights it); the four instances are stopped together (a clean shutdown) and
+lights it), after the fake zone's records are saved on vm1; the four
+instances are stopped together (a clean shutdown) and
 each root volume gets an EBS snapshot (`CreateSnapshots` of the instance),
 tagged at creation `portcullis-ci=ha-vm-golden` with the set id, the VM,
 the commit and the keep stamp's harness hash and k3s pin. The VMs are started
@@ -1688,8 +1689,15 @@ private address, Elastic IP and host keys (they come back with the disk), so
 the inventory and `E2E_HA_VM_KNOWN_HOSTS` stay valid; every key a restored VM
 offers must still be one of the pinned ones, or the restore fails. A VM
 missing, or two instances carrying one VM's tags, fail before anything is
-touched. Then every VM is lit, Pebble's new root (it keeps its state in
-memory) is trusted again, and `keep-check` says `up`. A volume made from a
+touched. vm1's fixtures keep their state in memory, so the restore puts it
+back: the fake zone's records (saved with the set) are loaded before any VM
+is lit; once the install is healthy, Pebble's new root is trusted again and,
+since a restarted Pebble knows no account (and gives a re-registered key a
+new account URL), the front door's stale Pebble account is dropped from
+`frontdoor-acme` and the CLI's own CAA account flip runs (ha enable step
+9's: the front door registers, relax, settle, order, re-pin). Without it the
+front door's renewals fail with `accountDoesNotExist`. Then `keep-check` says
+`up`. A volume made from a
 snapshot is read in lazily from S3, so the first boot after a restore is
 slower than a normal one. `plan` is a read-only dry run of `restore` (which
 set, and per VM what it would do; no address or id).
