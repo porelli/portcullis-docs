@@ -1633,59 +1633,88 @@ gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f kee
 Both need `runner=builder` and can't be combined with `keep=true`
 (`jobs-input` refuses).
 
+**The test VMs** are EC2 instances, made by an admin with
+`.github/ci/ec2-runner/ha-vms.sh` (never by CI): `vm1`–`vm3` (the servers,
+`c7i.xlarge`, 4 vCPU / 8 GB, not burstable) in us-west-2a/b/c and `vm4` (the
+edge agent, `t3.small`) in us-east-2a, Ubuntu 24.04, IMDSv2 only, no instance
+profile, termination protection on. Each has a **fixed private address**
+(chosen at launch: the subnet's base + 100 at `main`, + 110 at `edge`, so no
+two VMs share one even though both regions' default VPCs are 172.31.0.0/16)
+and an **Elastic IP**, so a restore changes neither the inventory nor the
+pinned host keys. Every resource is tagged at creation (`portcullis-ci=ha-vm`,
+`pc-ha-vm=<vm>`). The security group `portcullis-ci-ha-vm` (one per region)
+allows SSH from the admin's address and the builder only, 51830/udp (the
+mesh) and 80/443 from the four Elastic IPs and the builder, and everything
+from the same group (the VMs' private network in a region); nothing else.
+
+```
+AWS_PROFILE=<admin> HA_VM_SSH_CIDRS=<you>/32,<builder>/32 HA_VM_BUILDER_CIDR=<builder>/32 \
+  .github/ci/ec2-runner/ha-vms.sh create              # idempotent; then `firewall` after an address change
+HA_VM_KEYSCAN_VIA="<ssh to the builder>" .github/ci/ec2-runner/ha-vms.sh access <dir>
+gh secret set E2E_HA_VM_INVENTORY -R porelli/portcullis < <dir>/inventory.json
+gh secret set E2E_HA_VM_KNOWN_HOSTS -R porelli/portcullis < <dir>/known_hosts
+gh secret set E2E_HA_VM_SSH_KEY -R porelli/portcullis < ~/.ssh/portcullis-ha-vms
+```
+
+`access` checks every host key over two paths before it writes anything: a
+keyscan over the admin's network against cloud-init's fingerprints in the
+instance's console output (the AWS API), or, when the image prints none
+there (Ubuntu 24.04 often doesn't), a keyscan from another network
+(`HA_VM_KEYSCAN_VIA`). A mismatch writes nothing.
+
 **How a set is made** (`.github/ci/e2e-ha-vm-golden.sh save`): the install
 must be healthy (the keep mode's check); every VM's next boot is held dark
 (`e2e-ha-host hold`: nothing starts and the node is cut until the harness
-lights it); the four Lightsail instances are stopped together (a clean
-shutdown) and snapshotted, each snapshot tagged `portcullis-ci=ha-vm-golden`
-with the set id, the VM, the commit and the keep stamp's harness hash and
-k3s pin. Then the VMs are started and lit, and the cold start must be
-healthy within 25 minutes before the set counts (otherwise its snapshots are
-deleted and the step fails: a restore starts the same way). Then pruning
-keeps the newest complete set and the one before it and deletes every other
-golden snapshot (an incomplete set once it is a day old).
+lights it); the four instances are stopped together (a clean shutdown) and
+each root volume gets an EBS snapshot (`CreateSnapshots` of the instance),
+tagged at creation `portcullis-ci=ha-vm-golden` with the set id, the VM,
+the commit and the keep stamp's harness hash and k3s pin. The VMs are started
+again at once (a snapshot is the volume as it was when it started), lit, and
+the cold start must be healthy within 25 minutes, and every snapshot
+completed, before the set counts (otherwise its snapshots are deleted and the
+step fails: a restore starts the same way). Then pruning keeps the newest
+complete set and the one before it and deletes every other golden snapshot
+(an incomplete set once it is a day old).
 
-**How a restore works** (`restore`): Lightsail can't restore in place, so
-each instance is deleted and made again from its snapshot with the same
-name, zone and bundle, its static IP attached again and its firewall rules
-put back (read from the instance just before). The static IP keeps the
-public address, so the inventory and the host-key secrets stay valid; the
-host keys come back with the disk, and every key a restored VM offers must
-be one of the pinned `E2E_HA_VM_KNOWN_HOSTS`, or the restore fails. A
-recreated instance gets a **new private address**, while the installed
-cluster and the inventory name the old one: the inventory's private
-addresses stay the VMs' LAN identities, and the LAN shim
-(`tests/e2e/ha/vm-lan.sh`, `/usr/local/sbin/e2elan` + `e2elan.service` on
-each VM) maps them onto the current ones — a WireGuard link (UDP 51899)
-between the current private addresses of each site's VMs, the identities
-routed through it. The drills' faults match addresses and ports on every
-interface, so partitions cut the shim's traffic too. A reset keeps the shim.
-Then every VM is lit, Pebble's new root (it keeps its state in memory) is
-trusted again, and `keep-check` says `up`. `plan` is a read-only dry run of
-`restore` (which set, and per VM what it would do; no address or id).
-`tests/test_ha_vm_golden.sh` runs `plan`, `restore` and `prune` against a
-fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
+**How a restore works** (`restore`): each VM's root volume is **replaced in
+place** from its snapshot (`CreateReplaceRootVolumeTask`, the replaced
+volume deleted; about 20 s per VM). The instance stays the same, with its
+private address, Elastic IP and host keys (they come back with the disk), so
+the inventory and `E2E_HA_VM_KNOWN_HOSTS` stay valid; every key a restored VM
+offers must still be one of the pinned ones, or the restore fails. A VM
+missing, or two instances carrying one VM's tags, fail before anything is
+touched. Then every VM is lit, Pebble's new root (it keeps its state in
+memory) is trusted again, and `keep-check` says `up`. A volume made from a
+snapshot is read in lazily from S3, so the first boot after a restore is
+slower than a normal one. `plan` is a read-only dry run of `restore` (which
+set, and per VM what it would do; no address or id).
+`tests/test_ha_vm_golden.sh` runs `plan`, `restore`, `prune` and `save`
+against a fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
 
-**Access.** Keyless: GitHub OIDC into the role in the secret
-`AWS_CI_LIGHTSAIL_ROLE_ARN`, which trusts only `workflow_dispatch` runs of
-`ci.yml` and can only stop / start / delete / snapshot / restore Lightsail
-instances tagged `portcullis-ci=ha-vm` and golden snapshots, in the two test
-regions. Tags are passed only at creation (`lightsail:TagResource` is
-allowed only where the resource already carries that very tag, which holds
-at creation and never for an instance outside the set), static IPs are named
-by exact ARN, and the VMs' tag itself is an admin step. The repo variable
-`E2E_HA_VM_LIGHTSAIL` names the four instances (`{"vm1": {"region": …,
-"instance": "pc-ha-…"}, …}`).
+**Access.** Keyless: GitHub OIDC into the role `portcullis-ci-ha-vm` (its ARN
+in the secret `AWS_CI_HA_VM_ROLE_ARN`), which trusts only `workflow_dispatch`
+runs of `ci.yml`. Its policy (`.github/ci/ec2-runner/aws/policy-ha-vm.json`,
+made by `aws-setup.sh`) allows, in the two test regions only: stop / start of
+instances tagged `portcullis-ci=ha-vm`; `CreateSnapshots` of those instances
+only with the request tag `portcullis-ci=ha-vm-golden` (and `pc-golden-*`
+keys); `CreateReplaceRootVolumeTask` only on those instances, only from a
+golden snapshot, the task tagged at creation; `DeleteSnapshot` only of golden
+snapshots; and the `Describe*` calls. `ec2:CreateTags` is allowed only as part
+of those two creations (`ec2:CreateAction`), so nothing can tag an existing
+resource into scope; no terminate, no snapshot sharing. EC2 offers no tag to
+check in two places, both pinned by `tests/test_ci_ec2.py`: the volumes
+`CreateSnapshots` authorizes (always exactly the named, tagged instance's
+attached volumes; a replaced root volume carries no tags) and the new volume
+a replacement creates (`aws:ResourceBeingCreated`). Measured with a probe
+role on throwaway instances: snapshots of untagged instances or volumes,
+snapshots without or with other tags, standalone tags on an untagged instance,
+volume or a golden snapshot, a replacement on an untagged instance, from a
+non-golden snapshot, to the launch state or without the task tag, stopping an
+untagged instance, terminating a tagged one, and deleting a non-golden
+snapshot are all refused.
 
-**One-time setup (admin).** `AWS_PROFILE=<admin> .github/ci/e2e-ha-vm-golden.sh
-static-ips` allocates and attaches a static IP to each VM that has none.
-Attaching one **changes the VM's public address**: afterwards update the
-`E2E_HA_VM_INVENTORY` and `E2E_HA_VM_KNOWN_HOSTS` secrets, the VMs'
-firewall rules that list the members' addresses, and run a fresh install (an
-installed cluster names the old addresses). Then
-`AWS_PROFILE=<admin> .github/ci/ec2-runner/aws-setup.sh --tag-ha-vms` (tags
-the VMs and puts the static IPs' ARNs into the role) and one `vm_base=refresh`
-run.
+After `create` (or a changed harness / k3s pin), one `vm_base=refresh` run
+makes the first set.
 
 ```
 gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f vm_base=refresh
