@@ -942,7 +942,7 @@ setup links, and traces carry session cookies of the throwaway stack.
 Built like `e2e-settings` (the same-named templates and Hub branches, else
 `main`; the Traefik alias override; the Hub's data seeded with one local
 source): the templates repo's `jellyfin` (the step fails if it has no
-`folder` block) and the CI fixture `tests/e2e/apps/folder-writer` (alpine
+`libraries` records with a `folder` block) and the CI fixture `tests/e2e/apps/folder-writer` (alpine
 as `user: "2001:2001"` with umask `022`, a read-only root filesystem and no
 capabilities; its option `shared` has `folder: {access: write, runs_as:
 {uid: 2001, gid: 2001}}`; it writes a new file into `/shared` at every start
@@ -958,7 +958,7 @@ scenarios, every count exact:
 | Scenario | Checks |
 |----------|--------|
 | tree | 50 files and 6 directories as built, no ACLs |
-| enable | jellyfin and folder-writer enable; the writer can't write yet and created no file |
+| enable | a jellyfin library added with the one-step add (§13.20) and named; jellyfin and folder-writer enable; the writer can't write yet and created no file; the library's folder is then assigned by its address `libraries/<id>/folder` |
 | check | Check path's summary is exactly `exists · ext4 · ACLs and xattrs supported · 50 files · owners 1000:1000 (all)` |
 | create | folder `media` gets gid 60000, not adopted |
 | preview | the preview's lines (gid allocated, "50 files and 6 folders change group 1000 → 60000", group 1000 keeps its access through an ACL on 56 entries, both apps stopped for under a minute); nothing changed on disk |
