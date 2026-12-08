@@ -1720,8 +1720,8 @@ nothing).
 so the Hub can upgrade its data when a template version moves it to a new
 major ([contracts §13.19](integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades);
 admins: [Upgrading a database](../operations/database-upgrades.md)). The
-templates' lint requires an entry for every PostgreSQL, MariaDB or MySQL
-server with a data volume.
+templates' lint requires an entry for every PostgreSQL, MariaDB, MySQL,
+MongoDB or Elasticsearch server with a data volume.
 
 ```yaml
 databases:
@@ -1738,13 +1738,13 @@ databases:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `service` | service | Yes | The database server's compose service: the official `postgres`, `mariadb` or `mysql` image |
-| `engine` | `postgres`, `mariadb`, `mysql` | Yes | More engines come with later plans |
+| `engine` | `postgres`, `mariadb`, `mysql`, `mongo`, `elasticsearch` | Yes | The official image of the engine |
 | `major` | integer, or a quoted release series | Yes | The major this version runs: the image tag's (`18.7-alpine` → 18; MariaDB and MySQL their release series, quoted: `"11.8"` for `11.8.10`, `"8.4"` for `8.4.13.1`) |
 | `volume` | volume key | Yes | Its data volume |
 | `data_path` | path | Yes | The volume's mount target: `/var/lib/postgresql` for 18 and later, `/var/lib/postgresql/data` before (the official images' layouts; PGDATA, if set, must be the default); MariaDB and MySQL `/var/lib/mysql` |
 | `runs_with` | list of majors | No (default `[major]`) | Majors the app of this version works with. An older one listed here lets an instance keep running on its old server, pinned, until it is upgraded |
 | `upgrade_from` | list of majors | No | Majors this version can upgrade from. PostgreSQL: each a hop the helper images carry (today 16 → 18 and 17 → 18). MariaDB: the previous series, or the previous LTS (11.8 → 12.3); MySQL: the previous LTS (8.4 → 9.7) or an innovation release. A longer path lists every series on the way (`["11.4", "11.8"]` for 12.3) |
-| `method` | `pg_upgrade`, `server_upgrade` | No | The engine's only method, the default: PostgreSQL `pg_upgrade`, MariaDB and MySQL `server_upgrade` (the new server's own upgrade) |
+| `method` | `pg_upgrade`, `server_upgrade`, `fcv_stepwise`, `rebuild` | No | The engine's only method, the default: PostgreSQL `pg_upgrade`, MariaDB and MySQL `server_upgrade` (the new server's own upgrade), MongoDB `fcv_stepwise` (one major at a time), Elasticsearch `rebuild` (the volume must be in `derived_volumes`: it is emptied and the app rebuilds it) |
 | `clients` | list of services | No | Services on the same image (one-shot tools): they move with the server |
 | `database_only_backup` | boolean | No | The upgrade may offer a backup of the database volumes only (big apps) |
 | `verify` | list of `{hook}` | No | Hooks with `when: [db_upgraded]` that check the app after an upgrade |

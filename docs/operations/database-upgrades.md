@@ -1,6 +1,6 @@
 # Upgrading a database
 
-Apps that bundle a database server (PostgreSQL, MariaDB or MySQL) sometimes move to a new major version of it: a template update changes `postgres:17` to `postgres:18`. A database server can't simply start on data written by an older major, so Portcullis upgrades the data for you, as one guided operation in the Hub. This page explains what you see and what happens. The rules are in the [integration contracts, §13.19](../guides/integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades).
+Apps that bundle a database server (PostgreSQL, MariaDB, MySQL, MongoDB) or a search index (Elasticsearch) sometimes move to a new major version of it: a template update changes `postgres:17` to `postgres:18`. A database server can't simply start on data written by an older major, so Portcullis upgrades the data for you, as one guided operation in the Hub. This page explains what you see and what happens. The rules are in the [integration contracts, §13.19](../guides/integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades).
 
 ## What you see
 
@@ -41,6 +41,10 @@ The operation then runs in the background with the usual progress panel:
 | Finish | The old database files are removed. From here on there is no Stop. |
 
 **Downtime** is the backup's copy (the biggest part for large instances), the trial start, and the upgrade itself — seconds to minutes for PostgreSQL's link mode; for MariaDB and MySQL about two starts of the server plus the table check, which reads every table.
+
+**MongoDB** upgrades one major at a time (6.0 → 7.0 → 8.0), each step with its own server image, raising the feature compatibility version after each. MongoDB 8 doesn't run on Linux kernels 6.19 to 7.0.12: on such a host the upgrade to 8 is refused until the kernel is updated.
+
+**Elasticsearch** (Nextcloud's full-text search) holds only an index the app rebuilds: its upgrade empties the index and the new server starts on it; Nextcloud's indexer then rebuilds it (search finds files again as it goes, which can take hours on a large instance).
 
 **MariaDB and MySQL release series.** Their "major" is the release series (11.8, 8.4). MariaDB upgrades to the next series, or from one long-term release (LTS) to the next (11.8 → 12.3); MySQL from one LTS to the next (8.4 → 9.7), never skipping one.
 
