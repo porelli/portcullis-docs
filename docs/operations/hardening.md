@@ -1333,9 +1333,13 @@ host-network pods" above).
   (SNR v0.13.0's default, the value every passing VM drill ran with) in
   `kube/ha/fencing/config.yaml`, and the agent policy accepts only that
   value (`MIN_PEERS_FOR_REMEDIATION` `1`), so an SNR upgrade can't change
-  it silently. Open question (follow-up): whether an isolated server of a
-  cluster with no agent node fences itself at 1; it needs its own VM drill
-  before any change.
+  it silently. Settled (HA follow-ups 7): SNR v0.13.0's agent never reads
+  the setting (it runs as 0), and it counts as peers only nodes labelled
+  `node-role.kubernetes.io/worker`, which no Portcullis node carries. So an
+  isolated node always counts as isolated: an agent resets itself, and a
+  server does unless another server answers (drill
+  `ha_vm_snr_without_workers`, which fails if a later SNR starts honouring
+  the pinned 1).
 - **Fencing residuals (accepted).** Self Node Remediation's manager
   ServiceAccount can fence any node: it may put the out-of-service taint (by
   design) and writes the remediation status; its pods run on non-small
