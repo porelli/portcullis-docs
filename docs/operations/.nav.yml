@@ -8,6 +8,7 @@ nav:
   - Multiple Servers: servers.md
   - SSH Access: ssh-access.md
   - Backups: backups.md
+  - Database Upgrades: database-upgrades.md
   - Monitoring: monitoring.md
   - Security & Hardening: hardening.md
   - Groups & Access Control: groups.md

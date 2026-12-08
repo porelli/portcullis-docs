@@ -1063,7 +1063,7 @@ settings on standard input
 | `service` | service | Yes | Where it runs (a running container of this instance) |
 | `command` | non-empty list of non-empty strings, no control characters | Yes | argv, run directly (never through `sh -c`) |
 | `user` | string | No | User to run as (default: the container's) |
-| `when` | list of `start`, `settings_change`, `membership_change`, `credential_change` (at least one), or exactly `[ai]`, or exactly `[vpn]` | Yes | `start`: after every successful start; `settings_change`: after a save that changed its input; `membership_change`: after people joining or leaving changed its input; `credential_change`: right after a file-share password was created, regenerated, revoked or voided (also how a revocation is applied live: within 8 s). A hook whose last run failed runs again at its next trigger. **NEW (AI support)** `ai`: run only by AI support (`mint`, `revoke`, `on_change` of the [ai](#ai) block), never by settings deliveries or a retry; it gets the AI stdin instead of the settings and its stdout is never stored ([contracts §15.5](integration-contracts.md#155-identity-modes-tool-policy-and-hook-io)). `ai` can't be combined with another trigger, and no delivery `{hook}` or `reload: {hook}` may name such a hook. **NEW (VPN)** `vpn`: run only by the VPN machinery, as the [vpn](#vpn) block's identity or DNS hook, with the VPN stdin; the same rules as `ai` (alone, named by the block, never a delivery or reload hook) |
+| `when` | list of `start`, `settings_change`, `membership_change`, `credential_change`, `db_upgraded` (at least one), or exactly `[ai]`, or exactly `[vpn]` | Yes | `start`: after every successful start; `settings_change`: after a save that changed its input; `membership_change`: after people joining or leaving changed its input; `credential_change`: right after a file-share password was created, regenerated, revoked or voided (also how a revocation is applied live: within 8 s). A hook whose last run failed runs again at its next trigger. **NEW (AI support)** `ai`: run only by AI support (`mint`, `revoke`, `on_change` of the [ai](#ai) block), never by settings deliveries or a retry; it gets the AI stdin instead of the settings and its stdout is never stored ([contracts §15.5](integration-contracts.md#155-identity-modes-tool-policy-and-hook-io)). `ai` can't be combined with another trigger, and no delivery `{hook}` or `reload: {hook}` may name such a hook. **NEW (database upgrades)** `db_upgraded`: after a database upgrade started the app on the new major; a failure rolls the upgrade back ([databases](#databases)). **NEW (VPN)** `vpn`: run only by the VPN machinery, as the [vpn](#vpn) block's identity or DNS hook, with the VPN stdin; the same rules as `ai` (alone, named by the block, never a delivery or reload hook) |
 | `timeout` | Go duration, e.g. `60s` | No (default `30s`) | At most `10m` |
 
 A hook of a template with `person_secret` options also gets `credentials` on
@@ -1651,6 +1651,61 @@ jobs: [migrate]
 Each entry is a service of `compose.yml`, listed once. No job — listed
 or found through `depends_on` — may have a Traefik router (a job serves
 nothing).
+
+## databases
+
+**NEW (database upgrades).** Every database server the template bundles,
+so the Hub can upgrade its data when a template version moves it to a new
+major ([contracts §13.19](integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades);
+admins: [Upgrading a database](../operations/database-upgrades.md)). The
+templates' lint requires an entry for every PostgreSQL server with a data
+volume.
+
+```yaml
+databases:
+  - service: vikunja-db
+    engine: postgres
+    major: 18
+    volume: vikunja-db-data
+    data_path: /var/lib/postgresql
+    runs_with: [17, 18]
+    upgrade_from: [17]
+    clients: [vikunja-perms]
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `service` | service | Yes | The database server's compose service: the official `postgres` image |
+| `engine` | `postgres` | Yes | More engines come with later plans |
+| `major` | integer | Yes | The major this version runs: the image tag's (`18.7-alpine` → 18) |
+| `volume` | volume key | Yes | Its data volume |
+| `data_path` | path | Yes | The volume's mount target: `/var/lib/postgresql` for 18 and later, `/var/lib/postgresql/data` before (the official images' layouts; PGDATA, if set, must be the default) |
+| `runs_with` | list of majors | No (default `[major]`) | Majors the app of this version works with. An older one listed here lets an instance keep running on its old server, pinned, until it is upgraded |
+| `upgrade_from` | list of majors | No | Majors this version can upgrade from (each a hop the helper images carry: today 16 → 18 and 17 → 18) |
+| `method` | `pg_upgrade` | No | The default and only method for now |
+| `clients` | list of services | No | Services on the same image (one-shot tools): they move with the server |
+| `database_only_backup` | boolean | No | The upgrade may offer a backup of the database volumes only (big apps) |
+| `verify` | list of `{hook}` | No | Hooks with `when: [db_upgraded]` that check the app after an upgrade |
+
+**Accepting a Dependabot major.** A PR that moves a declared database's
+image to a new major fails the `db-major-guard` lint until it also:
+
+1. sets `major` to the new one;
+2. lists the old major in `upgrade_from` (leaving it out makes the new
+   version refuse old data: then the source sync keeps the previous
+   version for instances that have it — the guard warns);
+3. keeps `runs_with` honest: list the old major only if the app of this
+   version really works with it (the upgrade test checks it);
+4. moves the mount to the new major's `data_path` (PostgreSQL 18:
+   `/var/lib/postgresql`, PGDATA `/var/lib/postgresql/18/docker`).
+
+The template's database upgrade test (`tests/dbupgrade.sh <template>`,
+run by Test Apps for such PRs) starts the old version, upgrades its data
+with the pinned helper exactly as the Hub does, and runs the app's own
+test on the upgraded data. Images with extensions the official image
+lacks (Immich's VectorChord) can't use `pg_upgrade` and get no entry yet.
+New PostgreSQL 18 installs turn data checksums on by default; upgraded
+data keeps what it had.
 
 ## placement
 
