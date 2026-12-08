@@ -4932,7 +4932,7 @@ All of these errors name the option as `setting <key>: …`; the templates repo'
 
 ### 13.19 Databases and major upgrades — NEW (database upgrades)
 
-Design: Hub `docs/superpowers/specs/2026-12-08-database-major-upgrades-design.md` (its rulings), plan 1 (app PostgreSQL), plan 2 (MariaDB and MySQL: "MariaDB and MySQL" below). Plans 3–4 add MongoDB and core's databases (Kubernetes/CloudNativePG and HA). Elasticsearch joins with Nextcloud's full-text search (method `rebuild`, its own design). Every rule below is the Hub's `internal/templates/databases.go` and the templates' `tests/validate.py` `check_databases`, case for case (the shared vectors `tests/dbupgrade_vectors.json`, a byte copy of the Hub's `internal/templates/testdata/dbupgrade_vectors.json`).
+Design: Hub `docs/superpowers/specs/2026-12-08-database-major-upgrades-design.md` (its rulings), plan 1 (app PostgreSQL), plan 2 (MariaDB and MySQL: "MariaDB and MySQL" below), plan 3 (MongoDB and Elasticsearch: "MongoDB", "Elasticsearch" below). Plan 4 adds core's databases (Kubernetes/CloudNativePG and HA). Elasticsearch joins with Nextcloud's full-text search (method `rebuild`, its own design). Every rule below is the Hub's `internal/templates/databases.go` and the templates' `tests/validate.py` `check_databases`, case for case (the shared vectors `tests/dbupgrade_vectors.json`, a byte copy of the Hub's `internal/templates/testdata/dbupgrade_vectors.json`).
 
 #### The block
 
@@ -4940,14 +4940,15 @@ Design: Hub `docs/superpowers/specs/2026-12-08-database-major-upgrades-design.md
 # manifest.yaml (excerpt)
 databases:
   - service: vikunja-db            # a compose service on a known engine image
-    engine: postgres               # postgres | mariadb | mysql
+    engine: postgres               # postgres | mariadb | mysql | mongo | elasticsearch
     major: 18                      # what this template version runs: its image tag's major
-                                   # (MariaDB, MySQL: the release series, quoted: "11.8")
+                                   # (MariaDB, MySQL, MongoDB: the release series, quoted: "11.8")
     volume: vikunja-db-data        # the data volume (compose key)
     data_path: /var/lib/postgresql # its mount target: the official image's layout for the major
     runs_with: [17, 18]            # majors the app of this version works with (default [major])
     upgrade_from: [17]             # majors this version upgrades from (CI-tested)
-    method: pg_upgrade             # the engine's only method, the default (mariadb, mysql: server_upgrade)
+    method: pg_upgrade             # the engine's only method, the default (mariadb, mysql: server_upgrade;
+                                   # mongo: fcv_stepwise; elasticsearch: rebuild)
     clients: [vikunja-perms]       # services on the same image (one-shot tools): pinned with it
     database_only_backup: false    # true: the upgrade may back up only the database volumes (big apps)
     verify:                        # optional: hooks that check the app after an upgrade
@@ -4957,14 +4958,15 @@ databases:
 Entries are strict (an unknown key is refused); at most 8. The rules, each answered with exactly this text (the first that fails; `<at>` is `databases[<i>] (<service>)`):
 
 - `databases[<i>]: service "<s>" is not a compose service`; `databases[<i>]: service "<s>" is listed twice`.
-- `<at>: engine "<e>" is not supported (postgres, mariadb, mysql)`; `<at>: method "<m>" is not supported (<the engine's: pg_upgrade | server_upgrade>)`.
+- `<at>: engine "<e>" is not supported (postgres, mariadb, mysql, mongo, elasticsearch)`; `<at>: method "<m>" is not supported (<the engine's: pg_upgrade | server_upgrade>)`.
 - `<at>: its image "<ref>" is not a <e> image (docker.io/library/<e>)` — the official image (`<e>`, `library/<e>` or `docker.io/library/<e>`); an extension image (immich's) needs method `dump`, a later plan.
-- **Majors (P2-R8):** PostgreSQL's are numbers; MariaDB's and MySQL's are release series written as quoted strings (`"11.8"`; an unquoted YAML float is refused at load: `11.10` would read as `11.1`). `<at>: <Engine> majors are release series, written quoted ("8.4"), not <m>`; `<at>: PostgreSQL majors are numbers, not <m>` — for `major`, `runs_with` and `upgrade_from` alike. Series order by their two numbers (11.8 < 11.10 < 12.0).
+- **Majors (P2-R8):** PostgreSQL's and Elasticsearch's are numbers; MariaDB's, MySQL's and MongoDB's are release series written as quoted strings (`"11.8"`; an unquoted YAML float is refused at load: `11.10` would read as `11.1`). `<at>: <Engine> majors are release series, written quoted ("8.4"), not <m>`; `<at>: PostgreSQL majors are numbers, not <m>` — for `major`, `runs_with` and `upgrade_from` alike. Series order by their two numbers (11.8 < 11.10 < 12.0).
 - `<at>: major <m> doesn't match its image "<ref>"` — the tag's leading number (`18.7-alpine` → 18), or its first two (`11.8.10` → 11.8, `8.4.13.1` → 8.4); `<at>: <Engine> <m> is not a release series the Hub knows` (the rules' table below).
 - `<at>: volume "<v>" is not one of the template's named volumes`; `<at>: the service doesn't mount volume "<v>" at data_path "<p>"`.
-- `<at>: <Engine> <m>'s data_path must be <p> (the official image's layout)` — PostgreSQL: `/var/lib/postgresql` for 18 and later (PGDATA `/var/lib/postgresql/<m>/docker`), `/var/lib/postgresql/data` before, and `<at>: PGDATA must be <default> (or unset)`; MariaDB and MySQL: `/var/lib/mysql`.
+- `<at>: <Engine> <m>'s data_path must be <p> (the official image's layout)` — PostgreSQL: `/var/lib/postgresql` for 18 and later (PGDATA `/var/lib/postgresql/<m>/docker`), `/var/lib/postgresql/data` before, and `<at>: PGDATA must be <default> (or unset)`; MariaDB and MySQL: `/var/lib/mysql`; MongoDB `/data/db`; Elasticsearch `/usr/share/elasticsearch/data`.
+- `<at>: method rebuild needs volume "<v>" in derived_volumes (its data is emptied and rebuilt by the app, never migrated)`.
 - `<at>: runs_with must contain major <m>`; `<at>: runs_with <r> is newer than major <m>`; `<at>: runs_with <r> is neither major nor in upgrade_from`.
-- `<at>: upgrade_from <f> must be older than major <m>`; `<at>: upgrade_from lists <f> twice`; `<at>: there is no upgrade path from <Engine> <f> to <m> (<the engine's rules>)` — PostgreSQL: `supported: 16 → 18, 17 → 18`, the hops a helper image carries (below); MariaDB: `MariaDB upgrades to the next release series, or from an LTS to the next LTS`; MySQL: `MySQL upgrades from an LTS to the next LTS, or from an innovation release to the next one or the next LTS`. A path longer than one hop is declared hop by hop: every intermediate series is itself in `upgrade_from` (12.3 from 11.4 needs `upgrade_from: ["11.4", "11.8"]`).
+- `<at>: upgrade_from <f> must be older than major <m>`; `<at>: upgrade_from lists <f> twice`; `<at>: there is no upgrade path from <Engine> <f> to <m> (<the engine's rules>)` — PostgreSQL: `supported: 16 → 18, 17 → 18`, the hops a helper image carries (below); MariaDB: `MariaDB upgrades to the next release series, or from an LTS to the next LTS`; MySQL: `MySQL upgrades from an LTS to the next LTS, or from an innovation release to the next one or the next LTS`; MongoDB: `MongoDB upgrades one major at a time`; Elasticsearch: `Elasticsearch's index is rebuilt from any older major`. A path longer than one hop is declared hop by hop: every intermediate series is itself in `upgrade_from` (12.3 from 11.4 needs `upgrade_from: ["11.4", "11.8"]`).
 - `<at>: client "<c>" is not a compose service`; `<at>: client "<c>" is itself a database`; `<at>: client "<c>" must use the server's image "<ref>"`; `<at>: client "<c>" mounts the data volume "<v>"`.
 - `<at>: verify hook "<h>" is not a hook with when: [db_upgraded]`.
 - `databases: at most 8 entries`.
@@ -5024,6 +5026,18 @@ A series the table doesn't list has no path. A multi-hop path runs each hop in i
   - `trial`: the image's server (the old series) on a copy, without grant tables, prints the inventory, stops.
   - `finalize`: removes the journal. `status`: prints it.
 - **The op**: one `upgrade:<service>:<from>-<to>` step per hop. The trial start of `verify-backup` runs the recorded old image (pinned by digest; without one the preview refuses "the backup's trial start needs it"), and its inventory is the reference: a hop that ends with another inventory fails ("after the upgrade the tables of <s> differ from the backup's"). `verify`: the service runs and its record says the target with the journal `step=done`, then the `db_upgraded` hooks. **Rollback is the backup:** from the first job on, a failure or Stop whose journal exists refills the database volume from the verified backup (no reverse); data without a journal and on the old series is untouched. The audit detail names `method=server_upgrade` and, for several hops, `path=<a>><b>><c>`.
+
+#### MongoDB — NEW (plan 3)
+
+- **Rules:** majors 5.0, 6.0, 7.0, 8.0, 9.0 (checked 2026-12-08 against MongoDB's "Upgrade a Standalone" pages: one major at a time, the FCV equal to the old major first; the rapid releases are not listed); one hop = the next major; a longer path is declared hop by hop and runs the catalogue's image for each intermediate major (`mongo-6.0`, `mongo-7.0`, `mongo-8.0`).
+- **Host requirements:** a hop to MongoDB 8 is refused (preview and start, nothing changed) on a host kernel from 6.19 to 7.0.12 ("MongoDB 8 refuses Linux kernels 6.19 to 7.0.12 (SERVER-121912)"; an unreadable kernel refuses too). The Hub reads `/proc/sys/kernel/osrelease` (its container shares the host's kernel).
+- **No version record in the data:** the probe reads only the data's owner (`WiredTiger`) and the journal; the recorded version (a start, a sync, the op) stands, and the jobs check the server's own featureCompatibilityVersion (FCV).
+- **Method `fcv_stepwise`:** the Hub's `internal/dbupgrade/mongo.sh` in the hop's image, mount `/data/db`, tmpfs `/tmp`; `mongod` started without access control (no password anywhere), bound to the job's own loopback (no network), cache 0.5 GB. `trial` (old image, on the copy): prints `fcv=` and the inventory (every user database's collections with their exact document counts and index names). `prepare` (old image, the real volume; only when the trial's FCV is older than the data's major): raises the FCV to it. `upgrade` (the next major's image): the FCV must be the old major; then `setFeatureCompatibilityVersion` to the new one (`confirm: true` from 7.0), every collection validated (`validate`, skipped with `PCU_CHECK=0`), the inventory, a clean stop; journal and exit codes as MariaDB's and MySQL's. **Rollback is the backup.**
+
+#### Elasticsearch — NEW (plan 3)
+
+- **Method `rebuild` only** (the index is the app's derived data, never migrated): the volume must be in `derived_volumes` (so no backup holds it); any older major (5 and later) upgrades in one hop. The official image (`elasticsearch`, `docker.elastic.co/elasticsearch/elasticsearch`); the major is the tag's first number.
+- **The op:** no trial and no inventory for the service (the backup has no copy of it); the `upgrade:<service>:<a>-<b>` step empties the volume — a job in the new image as the index's owner (`node.lock`'s; root refused; an empty volume needs no job) — and the app rebuilds the index once it runs on the new major (Nextcloud's indexer does). `verify`: the service runs, then the `db_upgraded` hooks. A rollback starts the old image on the emptied index (rebuilt again); the rest of the instance comes back from the backup as for every engine.
 
 #### Source sync (§11.8)
 
