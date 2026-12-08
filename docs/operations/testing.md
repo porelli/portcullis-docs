@@ -1698,7 +1698,9 @@ against a fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
 
 **Access.** Keyless: GitHub OIDC into the role `portcullis-ci-ha-vm` (its ARN
 in the secret `AWS_CI_HA_VM_ROLE_ARN`), which trusts only `workflow_dispatch`
-runs of `ci.yml`. Its policy (`.github/ci/ec2-runner/aws/policy-ha-vm.json`,
+runs of `ci.yml`; the job takes a session right before it needs one (before
+the restore; after the install for the save, 2 h: a first, full snapshot of
+a VM took 65 min). Its policy (`.github/ci/ec2-runner/aws/policy-ha-vm.json`,
 made by `aws-setup.sh`) allows, in the two test regions only: stop / start of
 instances tagged `portcullis-ci=ha-vm`; `CreateSnapshots` of those instances
 only with the request tag `portcullis-ci=ha-vm-golden` (and `pc-golden-*`
