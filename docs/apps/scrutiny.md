@@ -29,7 +29,7 @@
 <div class="admonition info">
 <p class="admonition-title">Auth Notes</p>
 <p>No SSO or user system. Access gated by group-gate middleware; all authenticated users have full access.</p>
-<p><strong>Disks:</strong> list the host disks this instance monitors in the <strong>Disks</strong> setting (up to 8, e.g. <code>/dev/sda</code>, <code>/dev/nvme0</code>). Only those are passed into the container, read-only, so several instances can each monitor their own disks.</p>
+<p><strong>Disks:</strong> list the host disks this instance monitors in the <strong>Disks</strong> setting (as many as you add, e.g. <code>/dev/sda</code>, <code>/dev/nvme0</code>; the Hub passes each one in). Only those are passed into the container, read-only, so several instances can each monitor their own disks.</p>
 <ul>
 <li>The container is not privileged: it gets <code>SYS_RAWIO</code> for SATA/SAS SMART passthrough, plus <code>SYS_ADMIN</code> only if <strong>NVMe capability</strong> is set to <code>SYS_ADMIN</code> (NVMe SMART logs need it).</li>
 <li>With no disk listed the dashboard stays empty.</li>
@@ -63,7 +63,8 @@ Options an admin sets in the Hub's [settings panel](../operations/hub.md#app-set
 
 | Setting | Type | Scope | Applies | Description |
 |---------|------|-------|---------|-------------|
-| **Disks** | `list` of `string` | instance | `restart` | Device paths of the disks to monitor, e.g. /dev/sda or /dev/nvme0 (up to 8). |
+| **Disks** | `records` | instance | `restart` | The disks to monitor, as many as you add (e.g. /dev/sda or /dev/nvme0). Each is passed to Scrutiny read-only. |
+| **Disks › Device** | `device` | instance | `restart` | The disk's device path on the host, e.g. /dev/sda or /dev/nvme0. Required. |
 | **NVMe capability** | `enum` | instance | `restart` | SYS_RAWIO (default) is enough for SATA/SAS disks. Choose SYS_ADMIN if a listed disk is NVMe: the kernel only allows NVMe SMART reads with it. Choices: `SYS_RAWIO`, `SYS_ADMIN`. Default: `SYS_RAWIO`. |
 
 ## Access URLs

@@ -71,7 +71,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `vikunja` | `vikunja/vikunja:2.7.1` | `sha256:f7dc8428d10a…` |
+| `vikunja` | `vikunja/vikunja:2.8.0` | `sha256:35d937baf3b5…` |
 | `vikunja-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 | `vikunja-perms` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 

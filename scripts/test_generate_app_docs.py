@@ -158,3 +158,30 @@ class VendoredLintTest(unittest.TestCase):
 
 if __name__ == "__main__":
     sys.exit(unittest.main())
+
+
+class RecordsTest(unittest.TestCase):
+    """A records option (§13.20) is one row and one row per field, each
+    named "<option> › <field>"; a path field shows its mount with {id}."""
+
+    def test_record_fields_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            app = {"_id": "rec", "name": "Rec", "_dir": out, "settings": {"options": [
+                {"key": "shares", "label": "Shared folders", "type": "records", "description": "Folders shared.",
+                 "record": {"label": "Share", "title": "name", "fields": [
+                     {"key": "folder", "label": "Folder", "type": "path", "required": True,
+                      "target": {"service": "smb", "mount": "/shares/{id}"}},
+                     {"key": "name", "label": "Share name", "type": "string", "required": True, "description": "The name people see."},
+                     {"key": "read_only", "label": "Read-only", "type": "bool", "default": False},
+                 ]}}]}}
+            gen.generate_app_page(app, out)
+            page = (out / "rec.md").read_text()
+        self.assertIn("| **Shared folders** | `records` |", page)
+        self.assertIn("| **Shared folders › Folder** | `path` |", page)
+        self.assertIn("Mounted at `/shares/<id>` (rw)", page)
+        self.assertIn("| **Shared folders › Share name** | `string` |", page)
+        self.assertIn("The name people see.", page)
+        self.assertIn("Required", page)
+        self.assertIn("| **Shared folders › Read-only** | `bool` |", page)
+        self.assertIn("Default: `false`", page)

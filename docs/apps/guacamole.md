@@ -60,7 +60,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 | Service | Image | Digest |
 |---------|-------|--------|
 | `guacamole` | `guacamole/guacamole:1.6.0` | `sha256:f344085e618b…` |
-| `guacamole-db` | `mysql:8.4.13` | `sha256:a81d043930e5…` |
+| `guacamole-db` | `mysql:8.4.13.1` | `sha256:dda33f32f0a2…` |
 | `guacamole-init` | `guacamole/guacamole:1.6.0` | `sha256:f344085e618b…` |
 | `guacd` | `guacamole/guacd:1.6.0` | `sha256:8974eaa9ba32…` |
 

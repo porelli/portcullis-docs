@@ -76,9 +76,9 @@ Options an admin sets in the Hub's [settings panel](../operations/hub.md#app-set
 
 | Setting | Type | Scope | Applies | Description |
 |---------|------|-------|---------|-------------|
-| **Movies folder** | `path` | instance | `restart` | Host path to your movies library. Mounted at `/data/movies` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as root; the Hub adds the folder's group (`group_add`). |
-| **TV Shows folder** | `path` | instance | `restart` | Host path to your TV shows library. Mounted at `/data/tv` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as root; the Hub adds the folder's group (`group_add`). |
-| **Music folder** | `path` | instance | `restart` | Host path to your music library. Mounted at `/data/music` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as root; the Hub adds the folder's group (`group_add`). |
+| **Libraries** | `records` | instance | `restart` | Media folders the app reads, as many as you add. Each is mounted at /data/libraries/&lt;id&gt; (shown on its card): add a library in the app pointing at that path. Always mounted read-only. |
+| **Libraries › Name** | `string` | instance | `restart` | Your name for the folder (e.g. Movies); the panel shows it. Required. |
+| **Libraries › Folder** | `path` | instance | `restart` | A shared folder or a host path holding the media. Required. Mounted at `/data/libraries/<id>` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as root; the Hub adds the folder's group (`group_add`). |
 
 ## Environment Variables
 

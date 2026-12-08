@@ -72,11 +72,11 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `gateway` | `docker.io/tailscale/tailscale:v1.104.7` | `sha256:72c1e19e0aed…` |
+| `gateway` | `docker.io/tailscale/tailscale:v1.106.4` | `sha256:f35eb2bb8142…` |
 | `headplane` | `ghcr.io/tale/headplane:0.8.2` | `sha256:b053a0a6699d…` |
 | `headscale` | `headscale/headscale:v0.29.8` | `sha256:f549a444481d…` |
-| `headscale-init` | `alpine:3.24.4` | `sha256:f59abe656b69…` |
-| `vpn-glue` | `docker.io/library/python:3.15.2-alpine` | `sha256:a0f2e268f2ce…` |
+| `headscale-init` | `alpine:3.25.0` | `sha256:694479177966…` |
+| `vpn-glue` | `docker.io/library/python:3.15.2-alpine` | `sha256:0f9552bb2871…` |
 
 ## Settings
 

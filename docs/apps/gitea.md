@@ -96,11 +96,11 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `gitea` | `gitea/gitea:28.3.0-rootless` | `sha256:40c5a68a0463…` |
+| `gitea` | `gitea/gitea:28.4.0-rootless` | `sha256:15ab7fadb449…` |
 | `gitea-auth` | `postgres:16.16-alpine` | `sha256:f2f98726820d…` |
 | `gitea-db` | `postgres:16.16-alpine` | `sha256:f2f98726820d…` |
 | `gitea-mcp` | `docker.gitea.com/gitea-mcp-server:1.12.0` | `sha256:7abff2c58718…` |
-| `gitea-migrate` | `gitea/gitea:28.3.0-rootless` | `sha256:40c5a68a0463…` |
+| `gitea-migrate` | `gitea/gitea:28.4.0-rootless` | `sha256:15ab7fadb449…` |
 
 ## Settings
 

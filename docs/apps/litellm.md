@@ -31,6 +31,7 @@
 <p>OIDC login for the admin UI, where only members of <code>users_litellm</code> can sign in. The OpenAI-compatible API has no forward-auth: it is reachable with the master key or virtual API keys.</p>
 <p><strong>What is gated:</strong> the OpenAI-compatible API (and the management API the UI calls) has no forward-auth. The admin UI and all interactive login paths (<code>/ui</code>, <code>/sso</code>, <code>/login</code>, <code>/v2/login</code>, <code>/fallback/login</code>, <code>/onboarding</code>) sit behind forward-auth + group-gate: only members of <code>users_litellm</code> can sign in.</p>
 <p><strong>Roles:</strong> SSO users default to the read-only <code>internal_user_viewer</code> role. LLDAP groups are mapped to roles (<code>admin_litellm</code> → <code>proxy_admin</code>, <code>users_litellm</code> → <code>internal_user</code>), but that mapping needs the Keycloak <code>groups</code> claim in the LiteLLM client's tokens; until the client has the <code>groups</code> scope, SSO users get <code>internal_user_viewer</code> and an admin (logged in with the master key) promotes them in the UI. Users created before this change keep their existing role; review them under <strong>Internal Users</strong>.</p>
+<p><strong>Version:</strong> pinned to the LiteLLM 1.108 line (patches still update). From 1.109, free installs refuse new SSO accounts past five users, which would lock out everyone after the fifth person; the pin is re-evaluated before it moves.</p>
 <p><strong>Identity:</strong> SSO users are keyed on <code>preferred_username</code> (the immutable LLDAP username). LiteLLM would otherwise attach an SSO login to any existing user with the same email, and LLDAP emails are user-editable, so the template maps the email attribute to a claim that is never sent: SSO users have no email in LiteLLM. Users created before this change that were keyed on their email need their <code>user_id</code> changed to the LLDAP username.</p>
 </div>
 
@@ -53,7 +54,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `litellm` | `ghcr.io/berriai/litellm:v1.108.0` | `sha256:c560d3171368…` |
+| `litellm` | `ghcr.io/berriai/litellm:1.108.26` | `sha256:ec551cfe56c7…` |
 | `litellm-db` | `postgres:16.16-alpine` | `sha256:f2f98726820d…` |
 
 ## Environment Variables

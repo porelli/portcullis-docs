@@ -567,7 +567,7 @@ settings:
 | `default` | a value of the option's type | `person`: yes; refused for `group`, `person_entered` and secrets | The template's default (for `person`: everyone else with access) |
 | `applies` | `live`, `reload`, `next_request`, `next_sign_in`, `restart`, `account_creation` | No | When a change takes effect. Default: `next_sign_in` with a claim delivery, `next_request` with a header delivery, otherwise `restart`. See [Applies](#applies) |
 | `requires` | list of option keys | No | Instance options only: other instance options that must be non-empty when this one is (not itself) |
-| `requires_any` | list of option keys | No | Instance options only: when this one is non-empty, at least one of the listed instance options must be non-empty (not itself). The Samba share slots use it: a slot's folder needs a reader or writer group |
+| `requires_any` | list of option keys | No | Instance options only: when this one is non-empty, at least one of the listed instance options must be non-empty (not itself). Records use `record.requires_any` instead (Samba's shares need a reader or writer group) |
 | `delivery` | list of [deliveries](#deliveries) | See [Deliveries](#deliveries) | How the value reaches the app |
 | `resolve` | `max`, `min`, `priority`, `union`, `intersection`, `any`, `all` | `person` only, and required there | How one value is picked for a person in several groups. See [Scopes](#scopes) |
 | `resolve_choices` | list of the above | `person` only | Other rules the admin may switch to; each must fit the type |
@@ -592,7 +592,7 @@ refused) and durations with a unit (`30d`, `90m`, `60s`). `default`, `min` /
 
 | Type | Holds | Constraints |
 |------|-------|-------------|
-| `string` | Text (one line) | `pattern` (anchored `^…$`, Go RE2 syntax: no lookarounds or backreferences, matches the whole value), `min_len` / `max_len` (0–65535), `format`: `hostname` (lowercase, at least two labels; a dotted IPv4 address such as `192.168.1.10` matches too, an IPv6 address or a single label doesn't), `ip`, `cidr` (no host bits), `url` (http/https), `email`, `iana_tz`, `locale`, `cron`, `semver`, `hex` |
+| `string` | Text (one line) | `reserved` (**NEW, records:** values refused case-insensitively), `pattern` (anchored `^…$`, Go RE2 syntax: no lookarounds or backreferences, matches the whole value), `min_len` / `max_len` (0–65535), `format`: `hostname` (lowercase, at least two labels; a dotted IPv4 address such as `192.168.1.10` matches too, an IPv6 address or a single label doesn't), `ip`, `cidr` (no host bits), `url` (http/https), `email`, `iana_tz`, `locale`, `cron`, `semver`, `hex` |
 | `int` | 64-bit integer | `min`, `max`, `step` (values are `min + k × step`), `unit` (a label, e.g. `days`) |
 | `size` | Bytes | `min`, `max`, `step` (values are `k × step`), `allow_unlimited` (the value `unlimited`; every delivery must then set `render.unlimited`) |
 | `duration` | Seconds | `min`, `max` |
@@ -600,7 +600,7 @@ refused) and durations with a unit (`30d`, `90m`, `60s`). `default`, `min` /
 | `enum` | One choice | `options: [{value, label}]` (at least one; value ≤ 128 chars, label one line ≤ 64). The order is the rank for `max` / `min` |
 | `multi_enum` | A set of choices | `options` as for `enum`, `min_items` / `max_items`; stored in option order |
 | `list` | Ordered items | `items: {type, …}` (`string`, `int`, `bool` or `enum`, with that type's constraints), `min_items` / `max_items` (0–1000), `unique` |
-| `table` | Records | `min_items` / `max_items`, `columns: [{name, label, type, required, …}]` (name `^[a-z][a-z0-9_]{0,31}$`, unique; type `string`, `int`, `bool` or `enum` with its constraints), `key_column` (that column's values are unique; records are delivered keyed by it) |
+| `records` | **NEW (records).** A repeatable group of settings: an ordered list of records, each a group of typed fields, with Hub-assigned ids | `max_items` (required, 1–256), `min_items`, `record: {label, title, unique, requires_any, fields}`. See [Records](#records) |
 | `path` | A host directory, bind-mounted | `target: {service, mount}` (an absolute, clean container path), `mode` (`ro` / `rw`), `needs` (`read` / `write`; `write` with `ro` is refused), `writes_as: {uid, gid}` (numbers, or keys of instance `int` / `string` options; shown in the panel), or instead of those three a `folder` block, and `checks` ([Shared folders](#shared-folders-folder-checks-lan_only)). Instance scope only, no `delivery`: the target is the delivery. The value is a host path or `folder:<id>[/<subpath>]` |
 | `secret` | A write-only value | `min_len` / `max_len`, `generate: {length, charset}` (length 8–128; charset `hex`, `alphanumeric` or `ascii_printable`: printable ASCII without space, `'` and `\`). No `default`. Values can't contain `'` or control characters |
 | `group` / `groups` | One / a set of LLDAP groups | `groups`: `min_items` / `max_items`. Instance values are bound to the groups' LLDAP ids: a deleted or re-created group grants nothing and is purged. A file delivery may render the members instead (`render.expand_members`) |
@@ -608,6 +608,7 @@ refused) and durations with a unit (`30d`, `90m`, `60s`). `default`, `min` /
 | `person_id` | A Hub-allocated per-person number (a Unix uid) | See [Per-person credentials and ids](#per-person-credentials-and-ids-person_secret-person_id) |
 | `verified_email` | **NEW (Firefox own accounts).** The person's verified email ([contracts §9.8](integration-contracts.md#98-verified-emails-new-firefox-own-accounts)) | Effective scope `person`. The Hub sets it (`self_visible: false` required). Only `{file: {name, field}}` deliveries. Only on templates with `group_access: true` and an `access_group`. People without a verified email are left out of the file |
 | `user` / `users` | One / a set of LLDAP usernames (lowercased; never an email) | `users`: `min_items` / `max_items` |
+| `device` | **NEW (records), record fields only.** A host device path (`/dev/sda`, `/dev/video0`) the Hub passes to a service | `target: {service}`, `mode: ro \| rw`, optional `pattern`. See [Records](#records) |
 
 **Refused:** the contract v2 types `text`, `boolean`, `select` and `paths`
 (use `string`, `bool`, `enum` with `options: [{value, label}]`, and one `path`
@@ -672,24 +673,37 @@ so declare an `int` option (for example `render_gid`, env `RENDER_GID`,
 default `109`) and write `group_add: ["${RENDER_GID:-109}"]`. A variable
 that isn't a declared `int` option is refused on every service.
 
-**Jellyfin example:**
+**Jellyfin example** (a records option of read-only library folders, [Records](#records)):
 
 ```yaml
 settings:
   sections: [Libraries]
   options:
-    - key: movies_path
-      label: Movies folder
-      description: Host path to your movies library
+    - key: libraries
+      label: Libraries
       section: Libraries
-      type: path
-      target: {service: jellyfin, mount: /data/movies}
-      folder:
-        access: read
-        runs_as: {uid: 0, gid: 0}
-        joins_group: group_add
+      type: records
+      max_items: 64
       applies: restart
+      record:
+        label: Library
+        title: name
+        unique: [{field: name, fold: case}]
+        fields:
+          - {key: name, label: Name, type: string, required: true, max_len: 64}
+          - key: folder
+            label: Folder
+            type: path
+            required: true
+            target: {service: jellyfin, mount: "/data/libraries/{id}"}
+            folder:
+              access: read
+              runs_as: {uid: 0, gid: 0}
+              joins_group: group_add
+            applies: restart
 ```
+
+`compose.yml` makes `/data/libraries` a small `tmpfs` of the service, so only the records' folders are there.
 
 ### Scopes
 
@@ -746,7 +760,7 @@ example.
 ### Per-person credentials and ids (`person_secret`, `person_id`)
 
 [Integration Contracts §13.16](integration-contracts.md#1316-per-person-credentials-and-ids-new-file-sharing)
-and [§13.17](integration-contracts.md#1317-file-sharing-templates-samba-time-machine-new-file-sharing).
+and [§13.17](integration-contracts.md#1317-the-file-sharing-template-samba-new-file-sharing).
 Both types are allowed only on a router-less `custom` template (no Traefik
 router) with `group_access: true` and an `access_group`: its population is
 the access group's members. Neither takes `scope`, `default`, `required`,
@@ -794,7 +808,7 @@ form), `{uid_from: uid, gid_from: uid}` with `joins_group: template` for a
 per-person tree (each `<username>` directory `<uid>:<uid>` 0700; such an
 option never takes a shared folder).
 
-**Time Machine example (abridged):**
+**Samba example (abridged):**
 
 ```yaml
 instances: multi
@@ -803,22 +817,22 @@ auth:
   sso: false
   group_access: true
   group_admin: false
-  access_group: users_timemachine
+  access_group: users_samba
   notes: "No web page: file sharing over SMB with per-person file-share passwords; LAN/VPN only."
 ports:
-  - {key: TM_SMB, label: SMB, container: 445, default: 445, protocol: tcp,
-     service: timemachine, lan_only: true}
+  - {key: SAMBA_SMB, label: SMB, container: 445, default: 445, protocol: tcp,
+     service: samba, lan_only: true}
 files:
-  - {name: people, service: timemachine, mount: /portcullis/data, format: tsv,
+  - {name: people, service: samba, mount: /portcullis/data, format: tsv,
      on_membership_change: hook}        # the sync hook applies changes live
 hooks:
   - name: sync
-    service: timemachine
-    command: [/portcullis/portcullis-sync]
+    service: samba
+    command: [/portcullis/bin/portcullis-sync]
     when: [start, settings_change, membership_change, credential_change]
     timeout: 60s
 settings:
-  sections: [Access, Backups, Network]
+  sections: [Access, Homes, Shared folders, Network]
   options:
     - key: share_password
       label: File-share password
@@ -826,15 +840,15 @@ settings:
       hash: nt
       length: 24
       delivery: file                          # <username>.nt files, read-only at mount.path
-      mount: {service: timemachine, path: /portcullis/secrets}
+      mount: {service: samba, path: /portcullis/secrets}
       revoke_on_leave: true
       on_restore: void
       username:
         pattern: "^[a-z_][a-z0-9_.-]{0,31}$"
-        reserved: [root, nobody, timemachine]   # every account of the image
+        reserved: [root, nobody, guest]       # every account of the image
         reason: "isn't a valid Samba and Unix name"
       info:
-        - {label: Connect, value: "smb://{value:connect_address}{port_suffix:TM_SMB:445}/{value:share_prefix}-{user}"}
+        - {label: Connect, value: "smb://{value:connect_address}{port_suffix:SAMBA_SMB:445}/Home"}
         - {label: Username, value: "{user}"}
       applies: live
       section: Access
@@ -844,42 +858,47 @@ settings:
       pool: posix_uid
       self_visible: false
       delivery: [{file: {name: people, field: uid}}]
-    - key: size_limit
-      label: Backup size limit
-      type: size
-      step: 1GiB
-      allow_unlimited: true
-      scope: person
-      default: 500GiB
-      resolve: max
-      section: Backups
-      applies: live
-      delivery:
-        - file: {name: people, field: size_limit,
-                 render: {unit: MiB, integer: true, unlimited: ""}}
-      checks: [{kind: requires_group_value, reason: Most people should get a deliberate limit}]
-    - key: storage
-      label: Backup storage
+    - key: homes
+      label: Home folders
       type: path
-      target: {service: timemachine, mount: /opt}
+      target: {service: samba, mount: /homes}
       folder:
         access: write
         runs_as: {uid_from: uid, gid_from: uid}   # a per-person tree
         joins_group: template
-      checks:                                     # option level, next to folder
+      checks:
         - {kind: filesystem, needs: [xattr], not: [nfs, cifs, fuse],
-           reason: Time Machine stores metadata in extended attributes}
-        - {kind: exclusive, reason: Backup bundles must not be written by other apps}
+           reason: macOS clients store metadata in extended attributes}
       applies: restart
-      section: Backups
-    - key: share_prefix
-      label: Share name prefix
-      type: string
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
-      default: TimeMachine
-      self_visible: true                          # shown in the info line
+      section: Homes
+    - key: shares                                 # a records option (see Records)
+      label: Shared folders
+      type: records
+      max_items: 64
+      section: Shared folders
       applies: live
       delivery: [{file: {name: people}}]
+      record:
+        label: Share
+        title: name
+        unique: [{field: name, fold: case}]
+        requires_any: [readers, writers]
+        fields:
+          - key: folder
+            label: Folder
+            type: path
+            required: true
+            folder_only: true
+            target: {service: samba, mount: "/shares/{id}"}
+            folder: {access: write, runs_as: {uid_from: uid}, joins_group: template, read_only_from: read_only}
+            applies: restart
+          - {key: name, label: Share name, type: string, required: true,
+             pattern: "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,62}$",
+             reserved: [global, homes, printers, "print$", "ipc$", home], applies: live}
+          - {key: readers, label: Readers, type: groups, applies: live, render: {expand_members: true}}
+          - {key: writers, label: Writers, type: groups, applies: live, render: {expand_members: true}}
+          - {key: read_only, label: Read-only, type: bool, default: false, applies: restart}
+          - {key: time_machine, label: Time Machine, type: bool, default: false, applies: live}
     - key: connect_address
       label: Address people connect to
       type: string
@@ -889,28 +908,60 @@ settings:
       section: Network
       applies: live
       delivery: [{file: {name: people}}]
-    - key: avahi_dir
-      label: Host Avahi services directory
-      description: Bonjour advertising. Advertising shows every share name, which contains usernames, to everyone on the local network.
-      type: path
-      target: {service: timemachine, mount: /portcullis/avahi}
-      mode: rw
-      needs: write
-      writes_as: {uid: 0, gid: 0}
-      section: Network
-      applies: restart
-    - key: advertise
-      label: Advertise with Bonjour
-      description: Turn this off before clearing the Avahi directory.
-      type: bool
-      default: false
-      section: Network
-      applies: live
-      delivery: [{file: {name: people}}]
 ```
 
 The data file `people.tsv` then holds lines such as `person	alice	uid	20000`,
-`person	alice	size_limit	10240` and `value	share_prefix	TimeMachine`.
+`record	shares	k3j2m7qa	name	Family` and `record	shares	k3j2m7qa	@folder.gid	60003`.
+
+### Records
+
+**NEW (records).** A `records` option is a repeatable group of settings:
+the admin adds, removes and reorders records (Samba's shares, the media
+servers' libraries, scrutiny's disks, motionEye's cameras), each a group of
+typed fields ([contracts §13.20](integration-contracts.md#1320-records-new-records)).
+It replaces numbered series: **both validators refuse option keys that
+differ only in a run of digits** (`share1_name` / `share2_name`) and the
+indexed env form `NAME_{n}`.
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `max_items` | Yes | 1–256: the most records an instance may have (the panel shows it only when it is reached) |
+| `min_items` | No | 0–256, at most `max_items` (default 0) |
+| `record.label` | Yes | One line, ≤ 32 characters: the panel's buttons read "Add <label>", "Remove <label>" |
+| `record.title` | No | A `string` field shown as each card's heading |
+| `record.unique` | No | `[{field, fold: case \| none}]`: `string` fields whose values must differ across records |
+| `record.requires_any` | No | Fields of the record: a complete record needs at least one of them non-empty |
+| `record.fields` | Yes | The fields (at least one) |
+| `delivery` | See below | Exactly one `file` or `hook` delivery; none for a mount-only option (every field a `path` or `device`, plus scalars only the panel shows). Env is refused |
+
+**Fields** take the option fields of their type (`key` `^[a-z][a-z0-9_]{0,31}$`,
+`label`, `description`, `type`, `required`, `default`, constraints, `applies`,
+`requires`, `checks`, `folder`, `target`, `generate`) plus a `render` of
+their own (`unit`, `integer`, `true` / `false`, `unlimited`, `join`,
+`expand_members`; never `format`). They can't take `scope`, `section`,
+`delivery`, `group_values`, `resolve*`, `setup`, `fixed_after_start`,
+`profiles`, `self_visible`, `admin_override` or `privileged`. A field is any
+type but `records`, `person_secret`, `person_id` and `verified_email`.
+
+- **Path fields** are `required`, mount at `target.mount` with `{id}` once, as
+  the last segment (`/shares/{id}`), on a base that is a `tmpfs` of the
+  service; `folder_only: true` refuses hand-typed host paths;
+  `folder.read_only_from: <bool field>` mounts that record's folder
+  read-only when the field is true; `joins_group: template` takes the gid
+  from the data file (`@<field>.gid`), not from `PORTCULLIS_FOLDER_GID_*`.
+- **Device fields** (`type: device`) pass a host device to `target.service`
+  at the same path, `mode: ro` (`:r`) or `rw` (`:rw`). The Hub refuses
+  `/dev/mem`, `/dev/null`, `/dev/net/tun`, terminals and the other entries of
+  the contract's deny list, and every device on rootless Podman and
+  Kubernetes. `compose.yml` declares no `devices:` for them.
+- **Delivery.** The data file gets `records.<key>` (JSON) or `record`
+  lines (tsv): each complete record's id, position, rendered fields and, per
+  path field, its mount, gid, owner uid and read-only flag. An incomplete or
+  invalid record is left out.
+
+Each record gets a stable id from the Hub (8 lowercase base32 characters),
+never reused. Changes to records through the AI always need the admin's
+confirmation.
 
 ### Setup options (`setup`, `fixed_after_start`, `profiles`)
 
@@ -987,7 +1038,6 @@ Each entry of `delivery` is exactly one of:
 | Delivery | Form | For |
 |----------|------|-----|
 | env | `{env: NAME}` | `instance`, `group` (`render.format: json`), `person_entered` (the list). The name must match the env-key rule, not be `PORTCULLIS_*`, not be used by another option, `env:`, `ports:` or a client's `secret_env`, and be interpolated in `compose.yml` as `${NAME…}` (not hard-coded in a service's `environment`) |
-| indexed env | `{env: NAME_{n}}` | An `instance` `list` with `max_items` (at most 64): writes `NAME_1` … `NAME_<max_items>`, one item each, unused ones empty. Every `NAME_<n>` compose references must be within `max_items` |
 | claim | `{claim: {client, name, json_type, render}}` | `person`, `person_entered` on `native-oidc` templates. `client` is a `keycloak_clients[]` `client_id`; `name` matches `^[a-z][a-z0-9_]{0,63}$` and isn't a standard OIDC / JWT, Keycloak, `attr_*` or `portcullis_*` claim; one option per claim and client |
 | header | `{header: {name, render}}` | `person`, `person_entered`. `name` matches `^X-Forwarded-Attr-[A-Za-z0-9]+(-[A-Za-z0-9]+){0,30}$`; one option per header. See the header rules below |
 | file | `{file: {name, field, render}}` | Any scope. `name` is a `files[]` entry. `field` (`person`, `person_entered` and `person_id` only; default the option key, `^[a-z][a-z0-9_]{0,39}$`) names the value in the file's `people` / `entries`; one option per field |
@@ -1000,7 +1050,7 @@ it is the entry's own `render` key.
 32-bit integer (Keycloak's conversion): a size must be rendered in a unit
 (`render.unit: GiB`) and `render.unlimited` must be a 32-bit integer
 (`"-1"`). `bool` needs a `bool` option whose `render.true` / `render.false`
-are exactly `true` / `false`. `json` takes `render.format: json`, a table, or
+are exactly `true` / `false`. `json` takes `render.format: json` or
 numbers. Statically visible mismatches are refused; a value that doesn't fit
 at delivery time is not delivered (the person's claim is cleared).
 
@@ -2059,7 +2109,7 @@ green Lint means the Hub lists the template. Besides the field rules above:
   refused); `uid_from` / `gid_from` name a `person_id` option, `gid_from`
   needs `uid_from` and `joins_group: template`; `requires_any` names
   existing instance options, not itself; `format: tsv` files get no secret
-  and no `table`; `expand_members` only on file deliveries of `group` /
+  (record secret fields included); `expand_members` only on file deliveries of `group` /
   `groups` options; `credential_change` is a valid `when`; the volume key
   `portcullis-hub-secrets` is refused (as a key, a volume source and in
   `volumes_from`); `${PORTCULLIS_LOCAL_NETWORKS}` only in exactly that form;
@@ -2100,18 +2150,24 @@ auth:
 settings:
   sections: [Libraries]
   options:
-    - key: movies_path
-      label: Movies folder
-      description: Host path to your movies library
+    - key: libraries
+      label: Libraries
       section: Libraries
-      type: path
-      mode: ro
-      needs: read
-      writes_as: {uid: 0, gid: 0}
-      target:
-        service: jellyfin
-        mount: /data/movies
+      type: records
+      max_items: 64
       applies: restart
+      record:
+        label: Library
+        title: name
+        fields:
+          - {key: name, label: Name, type: string, required: true, max_len: 64}
+          - key: folder
+            label: Folder
+            type: path
+            required: true
+            target: {service: jellyfin, mount: "/data/libraries/{id}"}
+            folder: {access: read, runs_as: {uid: 0, gid: 0}}
+            applies: restart
 
 env:
   - key: JELLYFIN_ADMIN_PASSWORD

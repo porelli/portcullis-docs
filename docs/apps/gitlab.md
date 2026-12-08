@@ -66,7 +66,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `gitlab` | `gitlab/gitlab-ce:19.5.3-ce.0` | `sha256:6863d156a1a4…` |
+| `gitlab` | `gitlab/gitlab-ce:19.6.2-ce.0` | `sha256:926ff73d5369…` |
 
 ## Environment Variables
 

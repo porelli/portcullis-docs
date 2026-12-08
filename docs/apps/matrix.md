@@ -79,10 +79,10 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `element` | `vectorim/element-web:v1.12.33` | `sha256:b0aa4b5a4fc1…` |
+| `element` | `vectorim/element-web:v1.12.36` | `sha256:8812792403c7…` |
 | `matrix-db` | `postgres:16.16-alpine` | `sha256:f2f98726820d…` |
-| `synapse` | `ghcr.io/element-hq/synapse:v1.164.2` | `sha256:f0df87cff259…` |
-| `synapse-init` | `ghcr.io/element-hq/synapse:v1.164.2` | `sha256:f0df87cff259…` |
+| `synapse` | `ghcr.io/element-hq/synapse:v1.166.0` | `sha256:2cdc84f1de46…` |
+| `synapse-init` | `ghcr.io/element-hq/synapse:v1.166.0` | `sha256:2cdc84f1de46…` |
 
 ## Settings
 

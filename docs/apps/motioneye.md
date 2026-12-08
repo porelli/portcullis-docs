@@ -37,7 +37,7 @@
 <li>The admin account can do everything motionEye can, including commands run on motion events inside the container.</li>
 </ul>
 <p><strong>The gate:</strong> the UI is on the instance's private network only; the gate in front of it (nginx, the only container on <code>portcullis-proxy</code>) answers Traefik's address alone, never forwards the Portcullis session (<code>Authorization</code>, access-token headers, forward-auth cookies), and is healthy (= routed) only while motionEye refuses an empty password for the <code>admin</code> and <code>user</code> account names.</p>
-<p><strong>Cameras:</strong> network cameras by URL (RTSP, HTTP/MJPEG; added in motionEye, reached outbound from the container) and up to four local V4L2 cameras listed in the <strong>Local cameras</strong> setting (e.g. <code>/dev/video0</code>; only those are passed in, not privileged, so several instances can each use their own; a path that doesn't exist on the host stops the container from starting). Live view goes through motionEye's own UI; motion's direct streaming ports (8081+, &quot;Video Streaming&quot; in the camera settings) are not published, so direct stream URLs only work inside the instance.</p>
+<p><strong>Cameras:</strong> network cameras by URL (RTSP, HTTP/MJPEG; added in motionEye, reached outbound from the container) and the local V4L2 cameras listed in the <strong>Local cameras</strong> setting (e.g. <code>/dev/video0</code>; only those are passed in, not privileged, so several instances can each use their own; a path that doesn't exist on the host stops the container from starting). Live view goes through motionEye's own UI; motion's direct streaming ports (8081+, &quot;Video Streaming&quot; in the camera settings) are not published, so direct stream URLs only work inside the instance.</p>
 <p><strong>Storage:</strong> set <strong>Storage folder</strong> to a host path (e.g. <code>/srv/cctv</code>) to record there instead of the instance's media volume; keep an eye on its size (motionEye's own &quot;Preserve&quot; settings delete old media).</p>
 <p>Not available in a container: shutdown/reboot, and SMB share mounts.</p>
 <p><strong>Shared folders:</strong> motionEye runs as root (uid 0 / gid 0, the image's <code>motion</code> user; no compose <code>user:</code>) and writes the Storage folder, so it declares access <code>write</code> with <code>runs_as</code> uid 0 / gid 0. Root is what lets it write a shared folder: the entrypoint starts motionEye with <code>su -g</code>, which drops supplementary groups, so the folder group the Hub adds through <code>group_add</code> never reaches the process.</p>
@@ -73,7 +73,8 @@ Options an admin sets in the Hub's [settings panel](../operations/hub.md#app-set
 |---------|------|-------|---------|-------------|
 | **Storage folder** | `path` | instance | `restart` | Host folder for recordings and pictures (empty = the instance's own volume). Mounted at `/var/lib/motioneye` (rw). [Shared folder](../operations/hub.md#shared-folders) ready: writes as root; the Hub adds the folder's group (`group_add`). |
 | **Time zone** | `string` | instance | `restart` | IANA time zone for timestamps and schedules, e.g. Europe/Rome (default UTC). |
-| **Local cameras** | `list` of `string` | instance | `restart` | Device paths of local (USB/V4L2) cameras, e.g. /dev/video0 (up to 4; empty = none). |
+| **Local cameras** | `records` | instance | `restart` | Local (USB/V4L2) cameras, as many as you add (e.g. /dev/video0). Network cameras need none: add them in motionEye. |
+| **Local cameras › Device** | `device` | instance | `restart` | The camera's device path on the host, e.g. /dev/video0. Required. |
 
 ## Environment Variables
 

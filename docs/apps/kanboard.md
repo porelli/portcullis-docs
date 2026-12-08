@@ -56,7 +56,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `kanboard` | `kanboard/kanboard:v1.2.57` | `sha256:637989624e53…` |
+| `kanboard` | `kanboard/kanboard:v1.2.58` | `sha256:51a912ecd3b6…` |
 
 ## Settings
 

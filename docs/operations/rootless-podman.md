@@ -233,7 +233,7 @@ limited one runs with the limits named. Under Docker no badge is shown
 | Socket proxies, Traefik's Docker provider | works (Podman's own API is always denied) |
 | App backups and restores, core `backup` and `restore` | works (archives are the same on both runtimes) |
 | Shared folders and the fixer | works, with conditions: folders owned by a host account outside the operator's id range are refused per path (run `sudo chown -R '<uid>:<gid>' '<path>'` once), and on SELinux hosts each folder needs a label |
-| File sharing (Samba, Time Machine) on 445 | not available (the Rootless badge says so: "option &lt;key&gt; is a per-person password: per-person passwords need Docker for now"); a start is refused too ("&lt;id&gt; was not started: per-person passwords need Docker for now (rootless Podman &lt;version&gt; doesn't apply compose volume subpaths)"): Podman's compat API ignores compose volume subpaths, which keep each instance's password hashes apart. [Time Machine discovery](#time-machine-discovery) is unverified too |
+| File sharing (Samba) on 445 | not available (the Rootless badge says so: "option &lt;key&gt; is a per-person password: per-person passwords need Docker for now"); a start is refused too ("&lt;id&gt; was not started: per-person passwords need Docker for now (rootless Podman &lt;version&gt; doesn't apply compose volume subpaths)"): Podman's compat API ignores compose volume subpaths, which keep each instance's password hashes apart. [Time Machine discovery](#bonjour-discovery) is unverified too |
 | The mail server (a wired [mail provider](../setup/mail.md#rootless-podman)) | limited: degraded mode (below), and `ip_unprivileged_port_start=25` |
 | Apps that trust identity headers | works (they trust Traefik's pinned address, as on Docker) |
 | Host networking (NetBird's relay) | limited: published ports must stay at or above the sysctl |
@@ -249,7 +249,7 @@ The app templates at the default port start (80):
 |-----|--------|-----|
 | AdGuard Home, Pi-hole | not available | DNS on host port 53 (TCP and UDP) is below the port start |
 | Scrutiny | not available | needs `SYS_RAWIO` for raw disk access (even with no disk set) |
-| ESPHome, motionEye, Zigbee2MQTT | limited | their device slots can't pass host devices: use a network device (an ESPHome device over the network, network cameras, a network Zigbee coordinator) |
+| ESPHome, motionEye, Zigbee2MQTT | limited | they can't pass host devices (motionEye's cameras records take no device here): use a network device (an ESPHome device over the network, network cameras, a network Zigbee coordinator) |
 | NetBird | limited | host networking for the relay, and its STUN and relay ports are UDP |
 | Headscale | works | its VPN gateway runs in userspace, with no TUN device or capability |
 | Every other template | works | |
@@ -337,9 +337,9 @@ Label shared folders yourself (`semanage fcontext` and `restorecon`,
 [above](#fedora-and-rhel)); the Hub's doctor reports a folder without the
 `container_file_t` label (`selinux_label_missing`) with those two commands.
 
-## Time Machine discovery
+## Bonjour discovery
 
-Time Machine discovery (Bonjour, through the host's Avahi) is unverified
+Bonjour discovery (through the host's Avahi), Time Machine shares included, is unverified
 under rootless Podman: the template writes its service file into the
 host's Avahi directory, which the operator account must be able to write.
 If the Mac doesn't find the share, connect by address: in Finder,
@@ -350,7 +350,9 @@ Time Machine settings ([File Sharing](file-sharing.md)).
 
 - **No host devices.** An unprivileged account can't pass a device node or
   raw disk access to a container. Apps that need them are not available.
-  An empty device slot (the default) is fine: the app is limited.
+  A template with device fields (a records option of `device` fields:
+  scrutiny's disks, motionEye's cameras) is limited: the Hub refuses to
+  store a device for an instance here, and without one the app runs.
 - **UDP sources.** Published UDP ports, and connections to published
   loopback ports, see a rewritten source address. Per-client data (a DNS
   app's query log, rate limits) sees one address. Remote TCP keeps the

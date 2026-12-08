@@ -95,8 +95,8 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `homeassistant` | `ghcr.io/home-assistant/home-assistant:2026.11.0` | `sha256:c6c1ca993103…` |
-| `homeassistant-init` | `ghcr.io/home-assistant/home-assistant:2026.11.0` | `sha256:c6c1ca993103…` |
+| `homeassistant` | `ghcr.io/home-assistant/home-assistant:2026.12.0` | `sha256:c9919da0a62f…` |
+| `homeassistant-init` | `ghcr.io/home-assistant/home-assistant:2026.12.0` | `sha256:c9919da0a62f…` |
 
 ## Environment Variables
 

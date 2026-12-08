@@ -96,8 +96,8 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `dashboards` | `grafana/grafana:13.3.0` | `sha256:488984b716c0…` |
-| `grafana-mcp` | `grafana/mcp-grafana:2.2.0` | `sha256:697336440e34…` |
+| `dashboards` | `grafana/grafana:13.3.2` | `sha256:81556409ba48…` |
+| `grafana-mcp` | `grafana/mcp-grafana:2.5.0` | `sha256:fcdba8b0cbab…` |
 
 ## Settings
 

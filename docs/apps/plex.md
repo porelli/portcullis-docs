@@ -30,8 +30,8 @@
 <p>Plex uses its own plex.tv account system; no SSO is possible. By default the Hub puts Portcullis sign-in (<code>users_plex</code>) in front of Plex's own login.</p>
 <p>The Hub's <strong>Sign-in</strong> setting can switch to Plex's own login only (no Portcullis, TLS tier public), which Plex's native apps need.</p>
 <p>Claim token required for initial setup.</p>
-<p><strong>Shared folders:</strong> pms-docker's first-run script sets the <code>plex</code> user's uid / gid from <code>PLEX_UID</code> / <code>PLEX_GID</code>, and Plex starts through <code>s6-setuidgid plex</code>, which resets the supplementary groups to plex's own in <code>/etc/group</code> (a <code>group_add</code> gid wouldn't reach Plex). So the library settings join a shared folder's group through <code>PLEX_GID</code> (<code>joins_group: gid_env</code>): the Hub writes the folder gid there.</p>
-<p>Keep all three library settings on the same shared folder (subfolders are fine), or all on host paths; a library left empty doesn't count.</p>
+<p><strong>Shared folders:</strong> pms-docker's first-run script sets the <code>plex</code> user's uid / gid from <code>PLEX_UID</code> / <code>PLEX_GID</code>, and Plex starts through <code>s6-setuidgid plex</code>, which resets the supplementary groups to plex's own in <code>/etc/group</code> (a <code>group_add</code> gid wouldn't reach Plex). So the libraries join a shared folder's group through <code>PLEX_GID</code> (<code>joins_group: gid_env</code>): the Hub writes the folder gid there.</p>
+<p>Keep every library on the same shared folder (subfolders are fine), or on host paths. Each library is mounted at <code>/data/libraries/&lt;id&gt;</code> (shown on its card in the Hub): add it in Plex at that path.</p>
 </div>
 
 ## Sign-in
@@ -63,7 +63,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `plex` | `plexinc/pms-docker:1.43.5.11079-b3b13e506` | `sha256:6d778d41daae…` |
+| `plex` | `plexinc/pms-docker:1.43.6.11212-fa660d0cd` | `sha256:78be67b5a53d…` |
 
 ## Settings
 
@@ -71,11 +71,11 @@ Options an admin sets in the Hub's [settings panel](../operations/hub.md#app-set
 
 | Setting | Type | Scope | Applies | Description |
 |---------|------|-------|---------|-------------|
-| **Movies folder** | `path` | instance | `restart` | Host path to your movies library. Mounted at `/data/movies` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as uid `PLEX_UID`, gid `PLEX_GID`; joins the folder's group as its primary group: the Hub writes the folder's gid to `PLEX_GID`. |
-| **TV Shows folder** | `path` | instance | `restart` | Host path to your TV shows library. Mounted at `/data/tv` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as uid `PLEX_UID`, gid `PLEX_GID`; joins the folder's group as its primary group: the Hub writes the folder's gid to `PLEX_GID`. |
-| **Music folder** | `path` | instance | `restart` | Host path to your music library. Mounted at `/data/music` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as uid `PLEX_UID`, gid `PLEX_GID`; joins the folder's group as its primary group: the Hub writes the folder's gid to `PLEX_GID`. |
+| **Libraries** | `records` | instance | `restart` | Media folders the app reads, as many as you add. Each is mounted at /data/libraries/&lt;id&gt; (shown on its card): add a library in the app pointing at that path. Always mounted read-only. |
+| **Libraries › Name** | `string` | instance | `restart` | Your name for the folder (e.g. Movies); the panel shows it. Required. |
+| **Libraries › Folder** | `path` | instance | `restart` | A shared folder or a host path holding the media. Every library on a shared folder must use the same shared folder (subfolders are fine), because Plex has one group. Required. Mounted at `/data/libraries/<id>` (ro). [Shared folder](../operations/hub.md#shared-folders) ready: reads (read-only) as uid `PLEX_UID`, gid `PLEX_GID`; joins the folder's group as its primary group: the Hub writes the folder's gid to `PLEX_GID`. |
 | **Plex user id** | `int` | instance | `restart` | User id Plex Media Server runs as inside the container (PLEX_UID; default 1001, the image's own plex user); it needs read access to the library folders. Default: `1001`. |
-| **Plex group id** | `int` | instance | `restart` | Group id Plex Media Server runs as inside the container (PLEX_GID; default 1001). While a library setting uses a shared folder, the Hub sets it to the folder's group. Default: `1001`. |
+| **Plex group id** | `int` | instance | `restart` | Group id Plex Media Server runs as inside the container (PLEX_GID; default 1001). While a library uses a shared folder, the Hub sets it to the folder's group. Default: `1001`. |
 | **Claim token** | `secret` | instance | `restart` | Plex claim token from https://plex.tv/claim, needed for the initial setup only (it expires a few minutes after it is issued). |
 
 ## Access URLs

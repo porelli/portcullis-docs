@@ -51,7 +51,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `adguard` | `adguard/adguardhome:v0.107.80` | `sha256:e2e1b48c832f…` |
+| `adguard` | `adguard/adguardhome:v1.0.1` | `sha256:53ab56791bd4…` |
 
 ## Host Ports
 

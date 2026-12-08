@@ -51,7 +51,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `actual-budget` | `actualbudget/actual-server:26.11.0` | `sha256:06cf186569cf…` |
+| `actual-budget` | `actualbudget/actual-server:26.12.0` | `sha256:8d54b6672b0f…` |
 
 ## Environment Variables
 

@@ -58,7 +58,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 | Service | Image | Digest |
 |---------|-------|--------|
 | `firefly-db` | `postgres:16.16-alpine` | `sha256:f2f98726820d…` |
-| `firefly-iii` | `fireflyiii/core:version-6.7.9` | `sha256:d51ab6a3a7b9…` |
+| `firefly-iii` | `fireflyiii/core:version-6.7.15` | `sha256:f394519b738e…` |
 
 ## Environment Variables
 
