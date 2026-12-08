@@ -1471,7 +1471,7 @@ The physical drills k3d can't do, on dedicated test VMs (three servers at
 destructive drills are approved there and nowhere else. It runs only for a
 `workflow_dispatch` with `-f runner=builder` (it needs the builder's network
 and the VMs' secrets; push, pull requests and `workflow_call` never reach
-it), 300 min. The VM inventory, SSH key and host keys are repository
+it), 330 min (the drills 240 of them). The VM inventory, SSH key and host keys are repository
 secrets, written into a 0700 directory as 0600 files by the access step,
 masked (every VM address, the inventory's domain, LAN range and SSH user,
 before anything prints them), never in an artifact, and removed by an
@@ -1699,7 +1699,8 @@ new account URL), the front door's stale Pebble account is dropped from
 front door's renewals fail with `accountDoesNotExist`. Then `keep-check` says
 `up`. A volume made from a
 snapshot is read in lazily from S3, so the first boot after a restore is
-slower than a normal one. `plan` is a read-only dry run of `restore` (which
+slower than a normal one, and so are the drills on it: about 13 % longer than on
+a fresh install (2026-12-08: 125 min instead of 110 for the same 22 drills). `plan` is a read-only dry run of `restore` (which
 set, and per VM what it would do; no address or id).
 `tests/test_ha_vm_golden.sh` runs `plan`, `restore`, `prune` and `save`
 against a fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
