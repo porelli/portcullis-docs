@@ -52,6 +52,8 @@ the core checkout: `./portcullis`. There are no other scripts.
 | | [`up`](#up) | Start or update the core stack and wait until it is healthy |
 | | [`down`](#down) | Stop the core stack. Volumes and secrets are kept |
 | | [`upgrade`](#upgrade) | Back up, pull, re-run the idempotent setup steps, restart |
+| | [`db status`](#db-status) | Core's PostgreSQL: the data's major, compose's, the pin |
+| | [`db upgrade`](#db-upgrade) | Upgrade core's PostgreSQL to compose's major (backup, pg_upgrade, checks, rollback) |
 | | [`status`](#status) | Health overview (`--json` for machines, `--textfile` for Prometheus) |
 | | [`version`](#version) | Core version and the Hub and Keycloak images in use |
 | Backups | [`backup`](#backup) | Consistent backup to `backups/` (`--offsite`: also restic, encrypted) |
@@ -271,7 +273,7 @@ Secrets stay (never `helm uninstall`).
 ### upgrade
 
 ```
-portcullis upgrade [--skip-backup]
+portcullis upgrade [--skip-backup] [--yes]
 ```
 
 Updates a running installation after `git pull`:
@@ -284,10 +286,34 @@ Updates a running installation after `git pull`:
 6. Restarts services whose bind-mounted config files changed (see [`up`](#up) for the list).
 7. Runs `keycloak configure` and `oidc register`.
 8. Pins the main domain's CAA to Traefik's ACME account, as [`up`](#up) does.
+9. **A new PostgreSQL major** in `docker-compose.yml` (read against the data's own major before anything changes): asks "upgrade it now?" and runs [`db upgrade`](#db-upgrade) at the end; declined (or no terminal without `--yes`), postgres stays on its old major, pinned, until `./portcullis db upgrade`. `--skip-backup` is refused then.
 
 | Option | Meaning |
 |--------|---------|
-| `--skip-backup` | Do not create a backup first |
+| `--skip-backup` | Do not create a backup first (refused with a new PostgreSQL major) |
+| `--yes` | Upgrade a new PostgreSQL major without asking |
+
+### db status
+
+```
+portcullis db status
+```
+
+Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgrade that stopped part-way, the major `docker-compose.yml` runs, and the pin (`.portcullis-db-pin.yml`) that keeps postgres on its old major until it is upgraded. Docker and Podman.
+
+### db upgrade
+
+```
+portcullis db upgrade [--yes] [--no-data-check] [--resume]
+```
+
+Upgrades core's PostgreSQL to `docker-compose.yml`'s major ([contracts §13.19](../guides/integration-contracts.md), "Core databases"): Keycloak stopped (**sign-in is down** until the end), a full backup and its dump's trial restore into a throwaway old-major server, PostgreSQL stopped, `pg_upgrade` in the Hub's pinned helper (as the apps' upgrades; `pg_amcheck` before and after), PostgreSQL and Keycloak started and checked, `keycloak configure`, the old cluster's files removed. Any failure rolls back: the helper's own undo before the new server started, otherwise the volume recreated on the old major and the dump restored; the backup is kept. Kubernetes (CloudNativePG) isn't supported yet.
+
+| Option | Meaning |
+|--------|---------|
+| `--yes` | Don't ask (scripts / CI); without a terminal it is required |
+| `--no-data-check` | Skip `pg_amcheck` (very big databases) |
+| `--resume` | Undo an upgrade that stopped part-way, start PostgreSQL (pinned) and Keycloak again |
 
 See [Upgrading](upgrading.md).
 
