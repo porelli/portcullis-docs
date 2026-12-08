@@ -945,7 +945,7 @@ def generate_app_page(app: dict, output_dir: Path, lint=None):
         for o in options:
             label = o.get("label") or o.get("key", "")
             lines.append(option_row(o, label))
-            # A records option's fields (§13.19): one row each.
+            # A records option's fields (§13.20): one row each.
             rec = o.get("record") if o.get("type") == "records" else None
             for f in (rec or {}).get("fields") or [] if isinstance(rec, dict) else []:
                 if isinstance(f, dict):

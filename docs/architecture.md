@@ -503,7 +503,7 @@ password per person) and `person_id` (a uid per person), plus hooks, `tsv`
 data files and hook reports. Everything Samba-specific is in the
 template's manifest and its converge script, `portcullis-sync`. Its
 shares are a `records` option (a repeatable group of settings,
-[contracts §13.19](guides/integration-contracts.md#1319-records-new-records)):
+[contracts §13.20](guides/integration-contracts.md#1320-records-new-records)):
 as many as the admin adds, each with its own folder, groups, read-only,
 Time Machine and IP-filter fields.
 

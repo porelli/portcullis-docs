@@ -917,7 +917,7 @@ The data file `people.tsv` then holds lines such as `person	alice	uid	20000`,
 **NEW (records).** A `records` option is a repeatable group of settings:
 the admin adds, removes and reorders records (Samba's shares, the media
 servers' libraries, scrutiny's disks, motionEye's cameras), each a group of
-typed fields ([contracts §13.19](integration-contracts.md#1319-records-new-records)).
+typed fields ([contracts §13.20](integration-contracts.md#1320-records-new-records)).
 It replaces numbered series: **both validators refuse option keys that
 differ only in a run of digits** (`share1_name` / `share2_name`) and the
 indexed env form `NAME_{n}`.

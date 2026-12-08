@@ -161,7 +161,7 @@ if __name__ == "__main__":
 
 
 class RecordsTest(unittest.TestCase):
-    """A records option (§13.19) is one row and one row per field, each
+    """A records option (§13.20) is one row and one row per field, each
     named "<option> › <field>"; a path field shows its mount with {id}."""
 
     def test_record_fields_rows(self):
