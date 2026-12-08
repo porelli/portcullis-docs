@@ -84,9 +84,9 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `mosquitto` | `eclipse-mosquitto:2.1.2-alpine` | `sha256:860aeb5d63ce…` |
-| `mosquitto-init` | `eclipse-mosquitto:2.1.2-alpine` | `sha256:860aeb5d63ce…` |
-| `zigbee2mqtt` | `ghcr.io/koenkk/zigbee2mqtt:2.14.3` | `sha256:fb4a6b0f6868…` |
+| `mosquitto` | `eclipse-mosquitto:2.1.4-alpine` | `sha256:fa12172a0513…` |
+| `mosquitto-init` | `eclipse-mosquitto:2.1.4-alpine` | `sha256:fa12172a0513…` |
+| `zigbee2mqtt` | `ghcr.io/koenkk/zigbee2mqtt:2.14.4` | `sha256:c8148d9f8156…` |
 | `zigbee2mqtt-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 
 ## Settings

@@ -57,7 +57,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `pihole` | `pihole/pihole:2026.10.1` | `sha256:30f803ad5dd6…` |
+| `pihole` | `pihole/pihole:2026.11.0` | `sha256:66c798d79a95…` |
 
 ## Host Ports
 

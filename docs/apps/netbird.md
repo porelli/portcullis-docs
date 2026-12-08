@@ -59,10 +59,10 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `coturn` | `coturn/coturn:4.18.0` | `sha256:bbefd3e1fdfd…` |
+| `coturn` | `coturn/coturn:4.19.2` | `sha256:ccdbc51e6f07…` |
 | `netbird-dashboard` | `netbirdio/dashboard:v2.100.0` | `sha256:0b06599c1ce9…` |
-| `netbird-management` | `netbirdio/management:0.83.2` | `sha256:e9336e426dbd…` |
-| `netbird-signal` | `netbirdio/signal:0.83.2` | `sha256:075086a1b38c…` |
+| `netbird-management` | `netbirdio/management:0.84.1` | `sha256:608c63891444…` |
+| `netbird-signal` | `netbirdio/signal:0.84.1` | `sha256:01cd37b0c8a9…` |
 
 ## Settings
 

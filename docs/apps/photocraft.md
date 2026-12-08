@@ -61,7 +61,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 | Service | Image | Digest |
 |---------|-------|--------|
 | `photocraft` | `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` | `sha256:b5047b9b7684…` |
-| `photocraft-fetch` | `alpine:3.24.4` | `sha256:f59abe656b69…` |
+| `photocraft-fetch` | `alpine:3.25.0` | `sha256:694479177966…` |
 
 ## Settings
 

@@ -28,7 +28,7 @@
 
 <div class="admonition info">
 <p class="admonition-title">Auth Notes</p>
-<p>Native OpenID Connect (OxiCloud 0.10.0) and nothing else: the login page redirects straight to Portcullis, and only members of the access group can sign in.</p>
+<p>Native OpenID Connect (OxiCloud 0.10.1) and nothing else: the login page redirects straight to Portcullis, and only members of the access group can sign in.</p>
 <p><strong>OIDC only:</strong> <code>OXICLOUD_AUTH_METHODS=oidc</code> turns password login, sign-up and the OPAQUE endpoints off, and OIDC hard-disables magic links.</p>
 <p><strong>Who can sign in:</strong> OxiCloud has no OIDC group restriction of its own, so the authorize endpoint (<code>/api/auth/oidc/authorize</code>, which mints the login state the callback requires) is behind Portcullis sign-in + group-gate (<code>access_group</code>), and the Hub's Keycloak access role restricts the client to <code>access_group</code> as well.</p>
 <p><strong>Identity:</strong> accounts are created on the first SSO login and keyed on the OIDC issuer + <code>sub</code>; the OxiCloud username is the LLDAP username (<code>preferred_username</code>, lowercased; OxiCloud appends a suffix if it is taken). SSO logins are never linked to existing accounts by email (<code>OXICLOUD_OIDC_AUTO_LINK_EMAIL_MATCH=false</code>); a login whose email matches another account is refused instead, so two LLDAP users with the same email can't both sign in.</p>
@@ -64,7 +64,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `oxicloud` | `diocrafts/oxicloud:0.10.0` | `sha256:ef5174909d03…` |
+| `oxicloud` | `diocrafts/oxicloud:0.10.1` | `sha256:e51843bdb896…` |
 | `oxicloud-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 | `oxicloud-init` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 

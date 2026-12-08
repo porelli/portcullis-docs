@@ -930,7 +930,7 @@ and writers, and badges such as read-only or Time Machine).
   save the Hub refuses names the card ("Share 2 (Scans): Share name: already
   used by share 1 (Family)").
 - A card's folder shows the path the app sees it at (for example
-  `/data/libraries/k3j2m9qa`): point the app's own library at it.
+  `/data/libraries/k3j2m7qa`): point the app's own library at it.
 
 Adding or removing a card with a folder or a device restarts the app; most
 other fields apply live. Each record has a stable id the Hub gives it, so a

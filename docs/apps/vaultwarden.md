@@ -70,7 +70,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `vaultwarden` | `vaultwarden/server:1.37.4` | `sha256:efb3cde96201…` |
+| `vaultwarden` | `vaultwarden/server:1.37.5` | `sha256:4fe17f415f90…` |
 
 ## Environment Variables
 

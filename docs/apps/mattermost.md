@@ -86,7 +86,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `mattermost` | `mattermost/mattermost-team-edition:12.0.2` | `sha256:0e435f339739…` |
+| `mattermost` | `mattermost/mattermost-team-edition:12.1.1` | `sha256:f27a03a3a2ef…` |
 | `mattermost-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 | `mattermost-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 | `mattermost-init` | `python:3.15.2-alpine` | `sha256:0f9552bb2871…` |

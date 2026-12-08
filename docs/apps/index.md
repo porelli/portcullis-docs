@@ -59,6 +59,5 @@ see the [Manifest Reference](../guides/manifest-reference.md) for the fields.
 | 🖥 [Apache Guacamole](guacamole.md) | `remote` | remote-access | `header-auth` | :white_check_mark: Yes | :white_check_mark: | :x: | :x: |
 | 🔐 [Vaultwarden](vaultwarden.md) | `passwords` | security | `native-oidc` | :white_check_mark: Yes | :white_check_mark: | :x: | :x: |
 | 📂 [Samba](samba.md) | — | storage | `custom` | :x: No | :white_check_mark: | :x: | :x: |
-| 🕰 [Time Machine](timemachine.md) | — | storage | `custom` | :x: No | :white_check_mark: | :x: | :x: |
 | 🌐 [Headscale](headscale.md) | `vpn-admin`, `vpn` | vpn | `native-oidc` | :white_check_mark: Yes | :white_check_mark: | :x: | :x: |
 | 🐦 [NetBird](netbird.md) | `netbird` | vpn | `native-oidc` | :white_check_mark: Yes | :white_check_mark: | :x: | :x: |

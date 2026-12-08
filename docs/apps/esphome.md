@@ -65,7 +65,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `esphome` | `ghcr.io/esphome/esphome:2026.11.1` | `sha256:eb1a5383cb1c…` |
+| `esphome` | `ghcr.io/esphome/esphome:2026.11.2` | `sha256:1898bdecfa28…` |
 | `esphome-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 
 ## Settings

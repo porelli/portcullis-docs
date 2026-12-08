@@ -49,10 +49,12 @@ Samba has these settings:
     - **readers** and **writers** groups (expanded to the members with access to the instance). A share with nobody in them isn't served;
     - **Read-only:** the folder is mounted read-only for this share (a write fails at the filesystem, not only in Samba);
     - **File owner:** *Each person* (files are owned by the person who wrote them, with the folder's group), or *The app that owns the folder* (every file written over SMB belongs to the app that owns the shared folder, e.g. Nextcloud; people can't tell who wrote what). Refused unless an app owns the folder;
-    - **Time Machine:** the share becomes a Time Machine destination. Each person gets their own subfolder that nobody else in the share can read, and an optional **backup size limit** (per person, cooperative: Time Machine prunes to fit);
+    - **Time Machine:** the share becomes a Time Machine destination. Each person gets their own subfolder that nobody else in the share can read, and an optional **backup size limit** (per person, cooperative: Time Machine prunes to fit). Give it a shared folder of its own: a Time Machine share on a folder another share also serves isn't served (that share's members would see everyone's backups). A subfolder whose owner, group or mode was changed by hand (it must be the person's uid, the folder's group, mode 0700) isn't served for that person, and the doctor shows it;
     - **Allowed networks** (IP filter): narrow the share to some of your Local networks. **It is not a security boundary** while Docker's userland proxy hides client addresses (the default; see [Hosts Allow and the Userland Proxy](#hosts-allow-and-the-userland-proxy)): the doctor warns when it can't tell clients apart. Who can reach port 445 is decided by its bind address and your firewall;
     - **Hidden:** not listed when people browse the server;
     - a **comment** shown next to the share.
+
+    A change that narrows a share (its folder, allowed networks, file owner, Read-only or Time Machine) ends the open sessions on it, so nobody keeps the access they connected with; people reconnect. A new comment or Hidden ends none.
 
     A share that isn't complete (no name, no folder, nobody to serve) is kept but shows "Not served". **Move up** / **Move down** change the order (no restart). **Remove share** asks for a confirmation listing who loses access: removing a share never deletes a file, the shared folder stays as it is.
 

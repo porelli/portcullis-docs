@@ -66,10 +66,10 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `mealie` | `ghcr.io/mealie-recipes/mealie:v3.30.0` | `sha256:90f83da6f3ab…` |
+| `mealie` | `ghcr.io/mealie-recipes/mealie:v3.32.0` | `sha256:fcf6e2da559d…` |
 | `mealie-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
-| `mealie-init` | `ghcr.io/mealie-recipes/mealie:v3.30.0` | `sha256:90f83da6f3ab…` |
-| `mealie-perms` | `ghcr.io/mealie-recipes/mealie:v3.30.0` | `sha256:90f83da6f3ab…` |
+| `mealie-init` | `ghcr.io/mealie-recipes/mealie:v3.32.0` | `sha256:fcf6e2da559d…` |
+| `mealie-perms` | `ghcr.io/mealie-recipes/mealie:v3.32.0` | `sha256:fcf6e2da559d…` |
 
 ## Environment Variables
 

@@ -62,7 +62,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `cloudbeaver` | `dbeaver/cloudbeaver:26.2.5.1` | `sha256:405c02ef10ef…` |
+| `cloudbeaver` | `dbeaver/cloudbeaver:26.3.0` | `sha256:a5a7db2e9c0b…` |
 | `cloudbeaver-config` | `python:3.15.2-alpine` | `sha256:0f9552bb2871…` |
 | `cloudbeaver-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 

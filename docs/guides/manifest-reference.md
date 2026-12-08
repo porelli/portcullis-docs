@@ -910,7 +910,7 @@ settings:
 ```
 
 The data file `people.tsv` then holds lines such as `person	alice	uid	20000`,
-`record	shares	k3j2m9qa	name	Family` and `record	shares	k3j2m9qa	@folder.gid	60003`.
+`record	shares	k3j2m7qa	name	Family` and `record	shares	k3j2m7qa	@folder.gid	60003`.
 
 ### Records
 

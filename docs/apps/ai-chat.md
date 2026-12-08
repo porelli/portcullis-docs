@@ -83,8 +83,8 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `api` | `ghcr.io/librechat-ai/librechat:v0.8.8` | `sha256:5b706bcee1ca…` |
-| `config` | `ghcr.io/librechat-ai/librechat:v0.8.8` | `sha256:5b706bcee1ca…` |
+| `api` | `ghcr.io/librechat-ai/librechat:v0.8.9` | `sha256:4a3967a47031…` |
+| `config` | `ghcr.io/librechat-ai/librechat:v0.8.9` | `sha256:4a3967a47031…` |
 | `meilisearch` | `getmeili/meilisearch:v1.35.1` | `sha256:8b57fc3c7f46…` |
 | `mongodb` | `mongo:7.0.48` | `sha256:41e8195b2791…` |
 

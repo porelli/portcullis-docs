@@ -901,10 +901,11 @@ def generate_app_page(app: dict, output_dir: Path, lint=None):
         lines.append("")
         lines.append("| Setting | Type | Scope | Applies | Description |")
         lines.append("|---------|------|-------|---------|-------------|")
-        for o in options:
-            label = o.get("label") or o.get("key", "")
+        def option_row(o: dict, label: str, parent: dict | None = None) -> str:
             desc = " ".join(str(o.get("description") or "").split())
             extra = []
+            if parent is not None and o.get("required"):
+                extra.append("Required")
             choices = o.get("options") or []
             if choices:
                 extra.append("Choices: " + ", ".join(f"`{c.get('value')}`" for c in choices))
@@ -923,7 +924,8 @@ def generate_app_page(app: dict, output_dir: Path, lint=None):
                     extra.append("Admins may set it for someone")
             target = o.get("target") or {}
             if target.get("mount"):
-                extra.append(f"Mounted at `{target['mount']}` ({effective_mode(o)})")
+                mount = str(target["mount"]).replace("{id}", "<id>")
+                extra.append(f"Mounted at `{mount}` ({effective_mode(o)})")
             folder = o.get("folder")
             if isinstance(folder, dict):
                 extra.append(folder_text(folder, o.get("key", "")))
@@ -935,9 +937,19 @@ def generate_app_page(app: dict, output_dir: Path, lint=None):
             elif desc.endswith(")") and not desc.endswith(".)"):
                 desc += "."
             text = " ".join(x for x in [md_cell(html.escape(desc, quote=False))] + [md_cell(e) + "." for e in extra] if x)
-            scope = effective_scope(o)
-            lines.append(f"| **{md_cell(label)}** | {setting_type(o)} | {SCOPE_LABEL.get(scope, md_cell(scope))} "
-                         f"| `{effective_applies(o)}` | {text} |")
+            # A record field has its records option's scope and applies.
+            scope = effective_scope(parent or o)
+            return (f"| **{md_cell(label)}** | {setting_type(o)} | {SCOPE_LABEL.get(scope, md_cell(scope))} "
+                    f"| `{effective_applies(parent or o)}` | {text} |")
+
+        for o in options:
+            label = o.get("label") or o.get("key", "")
+            lines.append(option_row(o, label))
+            # A records option's fields (§13.19): one row each.
+            rec = o.get("record") if o.get("type") == "records" else None
+            for f in (rec or {}).get("fields") or [] if isinstance(rec, dict) else []:
+                if isinstance(f, dict):
+                    lines.append(option_row(f, f"{label} › {f.get('label') or f.get('key', '')}", o))
         lines.append("")
 
     # Ports

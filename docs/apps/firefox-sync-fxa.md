@@ -110,18 +110,18 @@ Pinned by version tag and digest; Dependabot proposes updates.
 | Service | Image | Digest |
 |---------|-------|--------|
 | `ffs-admin` | `ghcr.io/porelli/firefox-sync:admin-a3227424a9c6` | `sha256:34ad815d983a…` |
-| `firefox-sync-fxa` | `ghcr.io/porelli/firefox-sync:syncstorage-rs-postgres-0.25.2` | `sha256:e31d2d17d136…` |
-| `firefox-sync-fxa-db` | `postgres:17.11-alpine` | `sha256:3540c0362c80…` |
+| `firefox-sync-fxa` | `ghcr.io/porelli/firefox-sync:syncstorage-rs-postgres-0.25.2` | `sha256:524579d11501…` |
+| `firefox-sync-fxa-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 | `firefox-sync-fxa-db-init` | `ghcr.io/porelli/firefox-sync:syncstorage-rs-postgres-init-0.25.1-20261124T171959` | `sha256:a43d7e844d66…` |
-| `firefox-sync-fxa-init` | `postgres:17.11-alpine` | `sha256:3540c0362c80…` |
-| `firefox-sync-fxa-migrate` | `ghcr.io/porelli/firefox-sync:syncstorage-rs-postgres-0.25.2` | `sha256:e31d2d17d136…` |
-| `fxa-access-sync` | `mysql:9.7.4` | `sha256:1f2ca53a9e94…` |
+| `firefox-sync-fxa-init` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
+| `firefox-sync-fxa-migrate` | `ghcr.io/porelli/firefox-sync:syncstorage-rs-postgres-0.25.2` | `sha256:524579d11501…` |
+| `fxa-access-sync` | `mysql:9.7.4` | `sha256:c9a3824e69ce…` |
 | `fxa-auth` | `ghcr.io/porelli/firefox-sync:fxa-mono-v1.350.0` | `sha256:0ec0804fe9a0…` |
 | `fxa-content` | `ghcr.io/porelli/firefox-sync:fxa-mono-v1.350.0` | `sha256:0ec0804fe9a0…` |
-| `fxa-db` | `mysql:9.7.4` | `sha256:1f2ca53a9e94…` |
-| `fxa-db-guard` | `mysql:9.7.4` | `sha256:1f2ca53a9e94…` |
-| `fxa-db-users` | `mysql:9.7.4` | `sha256:1f2ca53a9e94…` |
-| `fxa-gate` | `nginx:1.31.8-alpine` | `sha256:fed7e14be83c…` |
+| `fxa-db` | `mysql:9.7.4` | `sha256:c9a3824e69ce…` |
+| `fxa-db-guard` | `mysql:9.7.4` | `sha256:c9a3824e69ce…` |
+| `fxa-db-users` | `mysql:9.7.4` | `sha256:c9a3824e69ce…` |
+| `fxa-gate` | `nginx:1.31.10-alpine` | `sha256:7fc0fb4af7bf…` |
 | `fxa-keys-owner` | `ghcr.io/porelli/firefox-sync:fxa-mono-v1.350.0` | `sha256:0ec0804fe9a0…` |
 | `fxa-mail-check` | `redis:8.12.0-alpine` | `sha256:5af80107c1ee…` |
 | `fxa-migrations` | `ghcr.io/porelli/firefox-sync:fxa-mono-v1.350.0` | `sha256:0ec0804fe9a0…` |
