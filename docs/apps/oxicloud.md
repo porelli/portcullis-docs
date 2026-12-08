@@ -12,6 +12,7 @@
 <div class="app-long-description">
 <p>OxiCloud is a lightweight file storage and sync server written in Rust. It stores and shares files in the browser and serves them over WebDAV, with calendars over CalDAV and contacts over CardDAV.</p>
 <p>Portcullis signs people in through OpenID Connect, its only login, limited to the access group.</p>
+<p>Search finds files by their contents as well as their names (built in, always on): plain text, code, PDF and Office documents, and only files the person can open.</p>
 </div>
 
 ## Authentication
@@ -28,7 +29,7 @@
 
 <div class="admonition info">
 <p class="admonition-title">Auth Notes</p>
-<p>Native OpenID Connect (OxiCloud 0.10.0) and nothing else: the login page redirects straight to Portcullis, and only members of the access group can sign in.</p>
+<p>Native OpenID Connect (OxiCloud 0.10.1) and nothing else: the login page redirects straight to Portcullis, and only members of the access group can sign in.</p>
 <p><strong>OIDC only:</strong> <code>OXICLOUD_AUTH_METHODS=oidc</code> turns password login, sign-up and the OPAQUE endpoints off, and OIDC hard-disables magic links.</p>
 <p><strong>Who can sign in:</strong> OxiCloud has no OIDC group restriction of its own, so the authorize endpoint (<code>/api/auth/oidc/authorize</code>, which mints the login state the callback requires) is behind Portcullis sign-in + group-gate (<code>access_group</code>), and the Hub's Keycloak access role restricts the client to <code>access_group</code> as well.</p>
 <p><strong>Identity:</strong> accounts are created on the first SSO login and keyed on the OIDC issuer + <code>sub</code>; the OxiCloud username is the LLDAP username (<code>preferred_username</code>, lowercased; OxiCloud appends a suffix if it is taken). SSO logins are never linked to existing accounts by email (<code>OXICLOUD_OIDC_AUTO_LINK_EMAIL_MATCH=false</code>); a login whose email matches another account is refused instead, so two LLDAP users with the same email can't both sign in.</p>
@@ -42,6 +43,12 @@
 <p><strong>Device sign-in</strong> (RFC 8628, <code>/api/auth/device</code>) is approved by a signed-in user: a member can be tricked into approving a code an outsider started, which signs the outsider in as that member (approve only codes you started).</p>
 <p><strong>Public share links</strong> (<code>/api/s/{token}</code>, the share page and its assets) are answered by OxiCloud without Portcullis sign-in by design: the host router has no forward-auth (native OIDC). On a host whose policy requires a client certificate they are refused at the TLS layer like everything else; this template declares no <code>auth.public_access</code>, so no exception can be opened for them there.</p>
 <p><strong>Clients:</strong> WebDAV, CalDAV and CardDAV clients use app passwords (created by the signed-in user under Settings); the Nextcloud-compatible API for Nextcloud desktop/mobile apps is off (it would add another login flow).</p>
+<p><strong>Content search</strong> (built in, always on; no setting): OxiCloud's own full-text index (Tantivy, embedded) covers file names and the contents of plain text, code, PDF, Office (docx / xlsx / pptx) and OpenDocument files; no extra service and about 64 MiB of memory.</p>
+<ul>
+<li><strong>Permissions:</strong> results are filtered to the drives the person can read (group grants included) and every content hit is checked again against OxiCloud's authorization, so nobody sees a hit, a title or a snippet of a file they can't open.</li>
+<li><strong>Limits:</strong> files over 32 MiB are found by name only, and at most 1 MiB of text is indexed per file. New and changed files are indexed within seconds.</li>
+<li><strong>Where:</strong> the index lives in the storage volume (<code>.search-index</code>), so it is backed up with the files; it is derived from the database, and OxiCloud rebuilds it by itself when it is missing or its format changed (e.g. after an upgrade).</li>
+</ul>
 <p><strong>Upgrades:</strong> read the OxiCloud release notes; don't bump the PostgreSQL major.</p>
 </div>
 
@@ -64,7 +71,7 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `oxicloud` | `diocrafts/oxicloud:0.10.0` | `sha256:ef5174909d03…` |
+| `oxicloud` | `diocrafts/oxicloud:0.10.1` | `sha256:e51843bdb896…` |
 | `oxicloud-db` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 | `oxicloud-init` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
 

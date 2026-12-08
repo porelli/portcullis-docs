@@ -511,8 +511,10 @@ lets nobody sync.
 
 - **Networks.** Services with `traefik.enable: "true"` use
   `networks: [default, portcullis-proxy]`. Databases, caches and sidecars stay
-  on `default` only. Declare `portcullis-proxy` as `external: true`. No other
-  networks.
+  on `default` only. Declare `portcullis-proxy` as `external: true`. The only
+  other networks are internal project networks, declared exactly
+  `{internal: true}`, for a back end only some services may reach (no
+  egress; Nextcloud's `search` network for Elasticsearch).
 - **Routers.**
     - Use exactly the form
       `` rule: Host(`${PORTCULLIS_HOST_<ROUTER>:-<sub>.portcullis.local}`) ``,

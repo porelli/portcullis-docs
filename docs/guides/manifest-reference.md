@@ -61,6 +61,7 @@ field.
 | `instances` | `multi` or `single` | No (default `single`) | **NEW (contract v2).** Whether the Hub may run more than the default instance. See [instances](#instances) |
 | `hosts` | object | No | **NEW (Firefox own accounts): `reasons`.** Per-host properties by host router name: `immutable`, `reasons`. See [hosts.immutable](#hostsimmutable) and [hosts.reasons](#hostsreasons) |
 | `jobs` | list of compose service names | No | **NEW (apps).** One-off setup services that exit when done. See [jobs](#jobs) |
+| `derived_volumes` | list of compose volume keys | No | **NEW (full-text search).** Volumes the app rebuilds by itself (a search index): backups skip them, a restore leaves them empty. See [derived_volumes](#derived_volumes) |
 | `mail_sender` | object `{label}` | No | **NEW (Firefox own accounts).** The Hub asks the mail provider for a submission-only sender. See [mail_sender](#mail_sender) |
 | `ai` | object | Yes | **NEW (AI support).** `mcp` (companions) or `unsupported` (the reason). See [ai](#ai) |
 | `vpn` | object | No | **NEW (VPN).** The app is a VPN the Hub can wire as a VPN provider. See [vpn](#vpn) |
@@ -970,6 +971,15 @@ option):
   couldn't start it for a choice that leaves that service off.
 - `COMPOSE_PROFILES` is the Hub's: a manifest may not declare it.
 
+**Memory hint — NEW (full-text search).** For each value of a `profiles`
+option, the Hub adds up the `mem_limit` of the long-running services that
+value's profiles start (one-off jobs aren't counted) and shows it next to
+the choice in the setup form and in Settings, e.g. "On adds up to 2 GiB of
+memory (nextcloud-search, nextcloud-search-indexer)", amber when it is more
+than the server has free. It needs no manifest field: give the profiled
+services a literal `mem_limit` (services without one are named as "without
+a memory limit" and not counted).
+
 ### Deliveries
 
 Each entry of `delivery` is exactly one of:
@@ -1708,6 +1718,26 @@ test on the upgraded data. Images with extensions the official image
 lacks (Immich's VectorChord) can't use `pg_upgrade` and get no entry yet.
 New PostgreSQL 18 installs turn data checksums on by default; upgraded
 data keeps what it had.
+
+## derived_volumes
+
+**NEW (full-text search).** Compose volumes whose contents the app
+rebuilds by itself, such as a search index derived from the app's files
+and database. The Hub's backups never copy them (no `volumes/<key>.tar`
+in the archive, every reason: manual, delete, restore, move, scheduled,
+core), and a restore leaves them empty, so the app must notice and
+rebuild ([contracts §11.5](integration-contracts.md#115-backups),
+[§11.6](integration-contracts.md#116-restore)). Use it only for data that
+is safe to lose: everything else belongs in an archive.
+
+```yaml
+derived_volumes: [nextcloud-search-data]
+```
+
+Each entry is a key of `compose.yml`'s top-level `volumes:`, listed once
+(`derived_volumes: <v> is not a volume of compose.yml` /
+`derived_volumes: <v> is listed twice`; the Hub and `tests/validate.py`
+refuse the same).
 
 ## placement
 

@@ -13,6 +13,7 @@
 <p>Nextcloud is a productivity platform: file storage and sync, sharing, calendars, contacts and many more apps, with desktop and mobile clients.</p>
 <p>Portcullis signs people in through Nextcloud's official OpenID Connect app, with no password login. Only members of the access group can sign in, and members of the admin group are Nextcloud administrators. Files can be shared publicly through share links.</p>
 <p>With AI support on, an MCP server lets people's AI assistants work with their files, calendars and contacts.</p>
+<p>Optional full-text search (a setup choice, off by default) finds files by what they contain, not just their names, and only files the person can open. It runs an Elasticsearch server next to Nextcloud (about 1.5 GiB more memory while on). Elasticsearch is under the Elastic License 2.0: free to run for yourself, but source-available rather than open source.</p>
 </div>
 
 ## Authentication
@@ -49,8 +50,20 @@
 <li>Apps installed under <code>/custom_apps</code> that hook the share page are not covered.</li>
 </ul>
 <p><strong>Keycloak must be reachable at a public name and address:</strong> Nextcloud's HTTP client refuses hosts with a local TLD (<code>.local</code>, <code>.lan</code>, ...) or a private address (<code>allow_local_remote_servers</code> stays off; <code>user_oidc</code> has no switch scoped to the provider), so with split DNS or a LAN-only domain <code>user_oidc</code> answers &quot;Could not reach the OpenID Connect provider&quot;. Never set <code>user_oidc</code>'s <code>httpclient.allowselfsigned</code> (it turns TLS verification off).</p>
-<p><strong>Upgrades:</strong> the image is pinned; Nextcloud only upgrades one major version at a time, so step through every major (e.g. 33 → 34 → 35) and never skip one. Keep <code>nextcloud</code> and <code>nextcloud-cron</code> on the same image.</p>
+<p><strong>Upgrades:</strong> the image is pinned; Nextcloud only upgrades one major version at a time, so step through every major (e.g. 33 → 34 → 35) and never skip one. Keep <code>nextcloud</code>, <code>nextcloud-cron</code> and <code>nextcloud-search-indexer</code> on the same image (CI checks it). A Nextcloud major bump also bumps the three full-text search apps (below), which are pinned for one major.</p>
 <p><strong>Database:</strong> chosen at setup (PostgreSQL on <code>nextcloud-postgres</code>, the default, MySQL / MariaDB on <code>nextcloud-mariadb</code>, each under its own compose profile, or SQLite in the data volume) and fixed after the first start. Switching means a new instance with the other choice and moving the data across (e.g. with Nextcloud's <code>occ db:convert-type</code>). Never bump the database servers' major versions in place.</p>
+<p><strong>Full-text search</strong> (setup choice, off by default; it can be turned on and off later, a restart): Nextcloud's own apps <code>fulltextsearch</code> 34.0.3, <code>fulltextsearch_elasticsearch</code> 34.0.3 and <code>files_fulltextsearch</code> 34.0.2, pinned by version and sha256 and installed by <code>setup.sh</code>, index file contents into <strong>Elasticsearch 9.5</strong> (<code>nextcloud-search</code>).</p>
+<ul>
+<li><strong>Licence:</strong> Elasticsearch's image is under the <strong>Elastic License 2.0</strong> (ELv2): source-available, free to self-host for your own people; you may not offer it to others as a managed service. Nextcloud's app supports only Elasticsearch (not OpenSearch).</li>
+<li><strong>What is indexed:</strong> each person's own files and what is shared with them: plain text, PDF and Office documents up to 20 MB (local storage only; no ZIP, team folders, external storage, OCR or other apps' data). Results show only files the person can open: Elasticsearch filters by owner, shares and current groups, and Nextcloud checks every hit again in the person's own folder.</li>
+<li><strong>When:</strong> new and changed files are searchable after Nextcloud's background job ran (about 12–15 minutes; a new share also shows up then, while a removed share hides the file at once). The first indexing of existing files runs in <code>nextcloud-search-indexer</code> and can take hours on a large instance; its log is the progress (<code>docker logs portcullis-&lt;instance&gt;-nextcloud-search-indexer-1</code>). It never holds Nextcloud's start: files work while Elasticsearch is down.</li>
+<li><strong>Isolation:</strong> Elasticsearch is on the instance's internal network <code>search</code> only: no Traefik router, no host port, no <code>portcullis-proxy</code>, no internet access. Security is on; Nextcloud uses a least-privilege account <code>nextcloud</code> (indices <code>nextcloud*</code> only), never the <code>elastic</code> superuser, and its password is stored encrypted in Nextcloud's app config, never passed on a command line.</li>
+<li><strong>Memory:</strong> a fixed 512 MiB heap (1 GiB limit) plus the indexer (1 GiB limit). Keep it off on servers under 4 GiB.</li>
+<li><strong>Backups:</strong> the index volume <code>nextcloud-search-data</code> is not backed up (<code>derived_volumes</code>): after a restore the indexer rebuilds it by itself (search finds files again once the rebuild reached them). After Off the volume stays; remove it by hand (<code>docker volume rm</code>) if you don't turn search on again. Turning it on again rebuilds the index (changes made while it was off were missed).</li>
+<li><strong>Rebuild by hand:</strong> remove the <code>nextcloud-search-data</code> volume and restart, or run <code>occ fulltextsearch:reset</code> in <code>nextcloud-search-indexer</code> and restart it.</li>
+<li><strong>Disk:</strong> Elasticsearch's own disk watermarks stay on: when the disk is nearly full, the index goes read-only until space is freed (search still answers; new files aren't indexed).</li>
+<li><strong>Upgrades:</strong> Elasticsearch minors and patches follow Dependabot; a major is a manual change, and the index is rebuilt, not migrated.</li>
+</ul>
 <p><strong>Settings:</strong> the default storage quota and the trash retention are applied live through <code>occ</code> by the <code>apply-settings</code> hook (<code>apply-settings.php</code>, run by the Hub as <code>www-data</code> in the nextcloud container at start and after every save; idempotent, exits non-zero on any <code>occ</code> failure). Quotas set per user in Nextcloud's Users page still win over the default.</p>
 <p><strong>AI availability:</strong> while AI support is on, any container on <code>portcullis-proxy</code> can reach the companion and send wrong credentials; Nextcloud's brute-force protection counts them against the companion's address, which every AI request comes from, so such a container can slow everyone's AI requests down (sign-in itself still holds).</p>
 <p><strong>Re-used usernames:</strong> accounts are keyed on the username, so a deleted person's username given to someone new gets the former person's Nextcloud account, on the web and through AI alike (the AI mint can't tell them apart: <code>user_oidc</code> stores no Keycloak id). Delete or rename the former person's Nextcloud account (<code>occ user:delete</code>) before re-using a username.</p>
@@ -125,11 +138,14 @@ Pinned by version tag and digest; Dependabot proposes updates.
 
 | Service | Image | Digest |
 |---------|-------|--------|
-| `nextcloud` | `nextcloud:34.0.5-apache` | `sha256:515c072ea1cf…` |
-| `nextcloud-cron` | `nextcloud:34.0.5-apache` | `sha256:515c072ea1cf…` |
-| `nextcloud-mariadb` | `mariadb:11.8.9` | `sha256:c4124d1afa87…` |
-| `nextcloud-mcp` | `ghcr.io/cbcoutinho/nextcloud-mcp-server:0.205.3` | `sha256:c8b613f9f1c6…` |
+| `nextcloud` | `nextcloud:34.0.6-apache` | `sha256:143c5910670b…` |
+| `nextcloud-cron` | `nextcloud:34.0.6-apache` | `sha256:143c5910670b…` |
+| `nextcloud-mariadb` | `mariadb:11.8.10` | `sha256:f9c8e1499321…` |
+| `nextcloud-mcp` | `ghcr.io/cbcoutinho/nextcloud-mcp-server:0.205.4` | `sha256:a318f2260ecf…` |
 | `nextcloud-postgres` | `postgres:17.12-alpine` | `sha256:f9cf3e1f0066…` |
+| `nextcloud-search` | `elasticsearch:9.5.7` | `sha256:5de5288b464c…` |
+| `nextcloud-search-indexer` | `nextcloud:34.0.6-apache` | `sha256:143c5910670b…` |
+| `nextcloud-search-init` | `elasticsearch:9.5.7` | `sha256:5de5288b464c…` |
 
 ## Settings
 
@@ -138,6 +154,7 @@ Options an admin sets in the Hub's [settings panel](../operations/hub.md#app-set
 | Setting | Type | Scope | Applies | Description |
 |---------|------|-------|---------|-------------|
 | **Database** | `enum` | instance | `restart` | Where Nextcloud keeps its data other than files. PostgreSQL or MySQL / MariaDB run as a database server next to Nextcloud; SQLite needs none but suits only a few people. Fixed after the first start. Choices: `sqlite`, `mysql`, `postgres`. Default: `postgres`. |
+| **Full-text search** | `enum` | instance | `restart` | Find files by their contents, not just their names. Runs a search server (Elasticsearch, Elastic License 2.0) next to Nextcloud: about 1.5 GiB more memory while on, plus disk for the index. New files are searchable within about 15 minutes; the first indexing of existing files can take hours. Choices: `off`, `on`. Default: `off`. |
 | **Default storage quota** | `size` | instance | `live` | Storage each Nextcloud account gets unless a quota is set for it in Nextcloud's Users page. Default: `10GiB`. |
 | **Delete trash after** | `duration` | instance | `live` | Deleted files are removed from the trash after this long (earlier only when an account runs out of space). Default: `30d`. |
 
@@ -150,6 +167,8 @@ Per-app variables in the generated `.env`; `random` ones are generated by the Hu
 | `NEXTCLOUD_ADMIN_PASSWORD` | Install-time password of the local admin nc-breakglass (disabled after install; no password login) | `random` |
 | `NEXTCLOUD_OIDC_SECRET` | Nextcloud OIDC client secret | `random` |
 | `NEXTCLOUD_DB_PASSWORD` | Password of the nextcloud account on the MySQL / MariaDB or PostgreSQL server (setting database) | `random` |
+| `NEXTCLOUD_SEARCH_ADMIN_PASSWORD` | Password of Elasticsearch's elastic superuser (full-text search; only nextcloud-search and its init job get it) | `random` |
+| `NEXTCLOUD_SEARCH_PASSWORD` | Password of Nextcloud's least-privilege Elasticsearch account nextcloud (full-text search) | `random` |
 
 ## Keycloak Clients
 
