@@ -492,16 +492,20 @@ Each delivery fails closed: a value that can't be rendered for a claim or
 header is left out (the person gets none, never someone else's or a
 default), and a stale claim value is never kept in a token mapper.
 
-## File Sharing (Samba and Time Machine)
+## File Sharing (Samba)
 
-The Samba and Time Machine templates serve SMB3 with a password of each
+The Samba template serves SMB3 with a password of each
 person's own ([operator guide](operations/file-sharing.md),
 [contracts §13.16–§13.17](guides/integration-contracts.md#1316-per-person-credentials-and-ids-new-file-sharing)).
 They have no web page and no Traefik router. The Hub knows nothing about
 Samba: it implements two generic option types, `person_secret` (a
 password per person) and `person_id` (a uid per person), plus hooks, `tsv`
 data files and hook reports. Everything Samba-specific is in the
-templates' manifests and their converge script, `portcullis-sync`.
+template's manifest and its converge script, `portcullis-sync`. Its
+shares are a `records` option (a repeatable group of settings,
+[contracts §13.19](guides/integration-contracts.md#1319-records-new-records)):
+as many as the admin adds, each with its own folder, groups, read-only,
+Time Machine and IP-filter fields.
 
 ```mermaid
 flowchart TB
@@ -511,7 +515,7 @@ flowchart TB
     Secrets[(hub_secrets volume<br/>10001:10001, mode 0700)]
     People[people.tsv data file<br/>uids, shares, groups]
     LLDAP[(LLDAP<br/>users, groups)]
-    App[Samba / Time Machine container<br/>portcullis-sync + smbd]
+    App[Samba container<br/>portcullis-sync + smbd]
 
     Person -->|popup: fresh sign-in with a method the app's template accepts, PKCE| KC
     Person -->|code, verifier, nonce| Hub

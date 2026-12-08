@@ -438,7 +438,7 @@ The details are in
   exit node and no mesh: peers reach Portcullis' VPN entrypoint only.
   Marketplace VPNs keep doing what they do for people; Portcullis only uses
   their path to its gateway.
-- **Non-HTTP ports** (Samba, Time Machine) over the VPN.
+- **Non-HTTP ports** (Samba) over the VPN.
 - **IPv6** inside the tunnels.
 - **The LAN as equal to the VPN.** Local networks never open a VPN-only app.
 - **Shared devices** (a tablet several people use): a device has one owner.

@@ -201,7 +201,7 @@ settings:
 Decide three things for each option:
 
 1. **Its type**: `string`, `int`, `size`, `duration`, `bool`, `enum`,
-   `multi_enum`, `list`, `table`, `path`, `secret`, `group(s)` or
+   `multi_enum`, `list`, `records`, `path`, `secret`, `group(s)` or
    `user(s)`, with the type's constraints (`pattern`, `min` / `max`,
    `options`, …). Sizes are bytes and durations seconds; write them with
    units (`10GiB`, `30d`). Credentials the admin enters are `type: secret`,
@@ -247,15 +247,23 @@ and as which ids, so an admin can point the setting at a
 with consistent ownership:
 
 ```yaml
-    - key: movies_path
-      label: Movies folder
+    - key: media
+      label: Media folder
       type: path
-      target: {service: jellyfin, mount: /data/movies}
+      target: {service: app, mount: /data/media}
       folder:
         access: read                  # read is always mounted read-only
         runs_as: {uid: 0, gid: 0}     # the ids the process has: here root, no compose user:
       applies: restart
 ```
+
+**Never number settings.** When the admin needs several of a thing (shares,
+libraries, disks, cameras), don't declare `share1_*` … `share8_*` or an
+indexed env `NAME_{n}`: the validators refuse both. Declare one
+**`records`** option instead (a repeatable group of fields the admin adds,
+removes and reorders), with `path` fields mounted at `<base>/{id}` (the
+base a small `tmpfs` of the service) or `device` fields the Hub passes in.
+See [Records](manifest-reference.md#records).
 
 Check what the image really does before you choose `runs_as` and
 `joins_group`:

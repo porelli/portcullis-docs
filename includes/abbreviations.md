@@ -87,8 +87,8 @@
 *[fresh auth]: A new sign-in, with a method the governing template accepts, within the last 5 minutes, proven to the Hub with an ID token
 *[router-less]: A custom-auth template with no Traefik router (no web page), such as the SMB file-sharing templates
 *[secrets epoch]: Random value the Hub keeps both in state.yaml and on the hub_secrets volume; a mismatch voids every file-share password
-*[share slot]: One of the Samba template's eight fixed shared-folder shares (share1–share8)
-*[share slots]: The Samba template's eight fixed shared-folder shares (share1–share8)
+*[records option]: A repeatable group of settings (type records): the admin adds, removes and reorders records, each a group of fields with a Hub-assigned id
+*[setting address]: A record field's key, <option>/<record id>/<field> (e.g. shares/k3j2m9qa/folder)
 *[MCP]: Model Context Protocol - how AI clients such as Claude call tools of an app
 *[mcp-gate]: Core service that checks every MCP request (token, population, tool policy, limits, confirmations) and forwards it as the person
 *[companion]: The MCP server of an app (built in, or the upstream's or a vetted community image) that the AI talks to through mcp-gate
