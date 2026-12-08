@@ -1480,7 +1480,12 @@ before anything prints them), never in an artifact, and removed by an
 - **Setup** (`.github/ci/e2e-ha-vm-setup.sh`): the runner's tools; reset
   (k3s and Portcullis uninstalled, a reboot); prep (packages, the apt timers
   and `unattended-upgrades` turned off so `needrestart` can't restart k3s
-  mid-run, the Longhorn test disk, Pebble and S3 fixtures on the first VM);
+  mid-run, no automatic reboot and any one already scheduled cancelled (a
+  fresh EC2 instance's first upgrade run schedules one), softdog loaded at
+  every boot by `e2e-ha-softdog.service` (Ubuntu's kernels deny-list it, and
+  `systemd-modules-load` honours that, so a `modules-load.d` entry alone
+  loses the watchdog on the first reboot), the Longhorn test disk, Pebble
+  and S3 fixtures on the first VM);
   the images; install (`init` on the first VM, the joins, `ha enable`).
 - **Between drills** each `settle()` waits for every node Ready, every core
   workload at its replicas **and spread** (`tests/e2e/placement.py`: no
