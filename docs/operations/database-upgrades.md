@@ -1,6 +1,6 @@
 # Upgrading a database
 
-Apps that bundle a database server (PostgreSQL, for now) sometimes move to a new major version of it: a template update changes `postgres:17` to `postgres:18`. A database server can't simply start on data written by an older major, so Portcullis upgrades the data for you, as one guided operation in the Hub. This page explains what you see and what happens. The rules are in the [integration contracts, §13.19](../guides/integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades).
+Apps that bundle a database server (PostgreSQL, MariaDB or MySQL) sometimes move to a new major version of it: a template update changes `postgres:17` to `postgres:18`. A database server can't simply start on data written by an older major, so Portcullis upgrades the data for you, as one guided operation in the Hub. This page explains what you see and what happens. The rules are in the [integration contracts, §13.19](../guides/integration-contracts.md#1319-databases-and-major-upgrades-new-database-upgrades).
 
 ## What you see
 
@@ -35,14 +35,16 @@ The operation then runs in the background with the usual progress panel:
 | Downloading the images | The upgrade helper and the new server image are pulled first, so nothing is downloaded while the app is down. |
 | Backup | **The app stops here and stays down.** A backup is taken (reason `db_upgrade`). It can't be skipped — not from the dialog, the API or the AI — and it is never deleted by the upgrade. |
 | Verify the backup | Every file of the archive is checked against its checksum, and the **old** database server is started on a scratch copy of the backed-up data, to prove the backup really restores. |
-| Upgrade | PostgreSQL's own `pg_upgrade` runs in Portcullis's helper image (the two majors, official binaries), without network access, as the database's own user. It checks the data (`pg_amcheck`) before and after. |
+| Upgrade | PostgreSQL: its own `pg_upgrade` runs in Portcullis's helper image (the two majors, official binaries), without network access, as the database's own user. It checks the data (`pg_amcheck`) before and after. MariaDB and MySQL: the new server's own upgrade (MariaDB's `mariadb-upgrade`, MySQL's upgrade at start) runs in the official image, without network access and without any password; then every table is checked (`CHECK TABLE`) and the list of tables must be the same as in the backup. A path of several release series (MariaDB 11.4 → 11.8 → 12.3) runs one step per series. |
 | Start, healthy | The app starts on the new server. |
 | Verify | The server's version is checked from inside its container, then the template's own checks (`db_upgraded` hooks). |
 | Finish | The old database files are removed. From here on there is no Stop. |
 
-**Downtime** is the backup's copy (the biggest part for large instances), the trial start, and the upgrade itself — seconds to minutes for PostgreSQL's link mode.
+**Downtime** is the backup's copy (the biggest part for large instances), the trial start, and the upgrade itself — seconds to minutes for PostgreSQL's link mode; for MariaDB and MySQL about two starts of the server plus the table check, which reads every table.
 
-**If anything fails**, or you press **Stop**, everything is put back as it was: before the new server has started on the data, the helper undoes its own work (the original files were never changed); after that, the database volumes are refilled from the backup. The old server starts again and the instance is "upgrade available" (or "upgrade needed") as before. The backup is kept either way.
+**MariaDB and MySQL release series.** Their "major" is the release series (11.8, 8.4). MariaDB upgrades to the next series, or from one long-term release (LTS) to the next (11.8 → 12.3); MySQL from one LTS to the next (8.4 → 9.7), never skipping one.
+
+**If anything fails**, or you press **Stop**, everything is put back as it was: for PostgreSQL, before the new server has started on the data, the helper undoes its own work (the original files were never changed); after that — and for MariaDB and MySQL from the moment the new server touched the data, since neither can go back — the database volumes are refilled from the backup. The old server starts again and the instance is "upgrade available" (or "upgrade needed") as before. The backup is kept either way.
 
 **Very big databases** (20 GiB and more, as measured on the Usage page) may skip the data check, with a warning: a corruption would then go unnoticed. The AI can never skip it.
 
