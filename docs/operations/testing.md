@@ -1638,6 +1638,20 @@ gh workflow run ci.yml --ref <branch> -f jobs=e2e-ha-vm -f runner=builder -f kee
 Both need `runner=builder` and can't be combined with `keep=true`
 (`jobs-input` refuses).
 
+**When to use which** (measured 2026-12-08/09 on the EC2 VMs):
+
+| | fresh | golden |
+|---|---|---|
+| Job start → first drill | about 40 min (reset 2, prep 1, images 8, install 28) | about 24 min (restore with the fixtures and the CAA flip 10, images 8, `up` 5) |
+| The full drill set | about 165 min | about 13 % longer (the restored volumes are read in lazily from S3) |
+| A refresh (a new set) | — | about 65 min: a fresh install, then the save (the front door's records settle, hold, stop, start, healthy cold start, snapshots completed) |
+
+Golden saves about 15 minutes of setup but makes the drills slower, so on a
+full run it comes out about even: use it for **targeted runs** (`-f scenarios=…`:
+one or a few drills on a known-good install) and keep **fresh for final
+proofs**. A new set is needed whenever the harness hash or the k3s pin
+changes.
+
 **The test VMs** are EC2 instances, made by an admin with
 `.github/ci/ec2-runner/ha-vms.sh` (never by CI): `vm1`–`vm3` (the servers,
 `c7i.xlarge`, 4 vCPU / 8 GB, not burstable) in us-west-2a/b/c and `vm4` (the
@@ -1699,8 +1713,7 @@ new account URL), the front door's stale Pebble account is dropped from
 front door's renewals fail with `accountDoesNotExist`. Then `keep-check` says
 `up`. A volume made from a
 snapshot is read in lazily from S3, so the first boot after a restore is
-slower than a normal one, and so are the drills on it: about 13 % longer than on
-a fresh install (2026-12-08: 125 min instead of 110 for the same 22 drills). `plan` is a read-only dry run of `restore` (which
+slower than a normal one, and so are the drills on it (above). `plan` is a read-only dry run of `restore` (which
 set, and per VM what it would do; no address or id).
 `tests/test_ha_vm_golden.sh` runs `plan`, `restore`, `prune` and `save`
 against a fake `aws`, `ssh` and `ssh-keyscan` in CI unit-tests.
