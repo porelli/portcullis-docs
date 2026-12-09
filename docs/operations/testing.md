@@ -1518,8 +1518,8 @@ before anything prints them), never in an artifact, and removed by an
 - **Drills** (`tests/e2e/e2e_ha_vm.py`, `e2e-ha-vm-chaos.sh`):
   `ha_vm_pebble_issue_sni`, `ha_vm_db_upgrade` (the install starts on
   CNPG's PostgreSQL 17; `db upgrade` to 18 under the sign-in loop:
-  fresh sign-ins fail only inside the upgrade's window plus 120 s, the
-  signed-in session misses the portal at most 5 times, nothing lost, 3/3
+  fresh sign-ins and the signed-in session's portal fail only inside the
+  upgrade's window plus 120 s and pass after it, nothing lost, 3/3
   on 18, the archive on its `-pg18` serverName with a completed base
   backup there), `ha_vm_same_site_reach`, `ha_vm_partition` (the
   minority resets itself within `T_fence`; its writes after the cut never
