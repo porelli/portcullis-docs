@@ -58,7 +58,11 @@ An administrator's AI client can preview an upgrade (`preview_database_upgrade`)
 
 ## Where it runs
 
-Docker and rootless Podman on the primary server. For instances on Kubernetes or on worker servers, the states above work (an older database keeps the previous template version), but the upgrade itself is refused for now: it comes with the core-database work. Core's own PostgreSQL (Keycloak's) is upgraded by `./portcullis upgrade` in a later release.
+Docker and rootless Podman on the primary server, and **Kubernetes**: there the upgrade's jobs are pods in the apps namespace — the instance's own claim, the database's user (never root), no network, a read-only root, no ServiceAccount token, no capability — and the backup's trial start uses a scratch claim of the instance's own (`<instance>--dbtrial-…`), removed after it. On Kubernetes an older database keeps the previous template version until it is upgraded (there is no pin).
+
+**Worker servers:** the upgrade is refused for an instance placed on a worker. A worker's agent re-checks every container the Hub asks it for against the instance's bundle, and an upgrade job (its helper image, script and mount) isn't part of one: letting the Hub name them would widen what a stolen Hub certificate could run on a worker. Move the instance to the primary (Servers → the instance → Move; its data moves with it), upgrade it there, then move it back.
+
+**Core's own PostgreSQL** (Keycloak's, and LLDAP's on Kubernetes) is upgraded by `./portcullis upgrade` or `./portcullis db upgrade` ([CLI](cli.md#db-upgrade)): on Docker and Podman with the same helper, on Kubernetes with CloudNativePG's own upgrade, high availability included (nodeadm's hold, the HA checks, a new archive name per major, the rollback by the image).
 
 ## Restoring the backup by hand
 

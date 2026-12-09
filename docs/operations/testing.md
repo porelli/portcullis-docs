@@ -1416,7 +1416,16 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
   steps (Longhorn and fencing aren't installed in k3d), then `ha status`;
   the forwardAuth loopback checked on every Traefik pod (127.0.0.1 only).
 - **scenarios** (`tests/e2e/e2e_ha.py`; single-scenario reruns with
-  `scenarios`): `ha_cnpg_failover` (writes resume within 60 s after the
+  `scenarios`): `ha_db_upgrade` (core's PostgreSQL 17 → 18 on
+  CloudNativePG: the init phase starts the main cluster on CNPG's 17.7
+  `system-trixie` image through `images.json`; a plain `up` with the
+  checkout's 18 keeps the Cluster on 17; `db upgrade` refused with
+  nothing changed while a server is in maintenance — nodeadm's hold — and
+  while one is cordoned; a forced failure — a `regproc` column
+  `pg_upgrade` refuses — fails CloudNativePG's Job and is rolled back by
+  the image, data equal; then the real upgrade: 3/3 on 18, Keycloak's
+  users, LLDAP's people and 5000 canary rows equal, sign-in back, a
+  second run a no-op), `ha_cnpg_failover` (writes resume within 60 s after the
   primary's pod and then its node go, every committed row there),
   `ha_sentinel_promotion` (the replica promoted within 30 s, a session
   survives), `ha_vault_leader_loss` (an active voter again within 30 s, or
@@ -1507,7 +1516,12 @@ before anything prints them), never in an artifact, and removed by an
   stuck replicas: `repair-replicas` must re-clone it, or name it as waiting
   until the re-join.
 - **Drills** (`tests/e2e/e2e_ha_vm.py`, `e2e-ha-vm-chaos.sh`):
-  `ha_vm_pebble_issue_sni`, `ha_vm_same_site_reach`, `ha_vm_partition` (the
+  `ha_vm_pebble_issue_sni`, `ha_vm_db_upgrade` (the install starts on
+  CNPG's PostgreSQL 17; `db upgrade` to 18 under the sign-in loop:
+  fresh sign-ins fail only inside the upgrade's window plus 120 s, the
+  signed-in session misses the portal at most 5 times, nothing lost, 3/3
+  on 18, the archive on its `-pg18` serverName with a completed base
+  backup there), `ha_vm_same_site_reach`, `ha_vm_partition` (the
   minority resets itself within `T_fence`; its writes after the cut never
   survive), `ha_vm_power_off` (the stateful app runs elsewhere within 5 min
   of the crash, every committed Postgres row there), `ha_vm_disk_kill` and

@@ -286,7 +286,7 @@ Updates a running installation after `git pull`:
 6. Restarts services whose bind-mounted config files changed (see [`up`](#up) for the list).
 7. Runs `keycloak configure` and `oidc register`.
 8. Pins the main domain's CAA to Traefik's ACME account, as [`up`](#up) does.
-9. **A new PostgreSQL major** in `docker-compose.yml` (read against the data's own major before anything changes): asks "upgrade it now?" and runs [`db upgrade`](#db-upgrade) at the end; declined (or no terminal without `--yes`), postgres stays on its old major, pinned, until `./portcullis db upgrade`. `--skip-backup` is refused then.
+9. **A new PostgreSQL major** in `docker-compose.yml` (read against the data's own major before anything changes): asks "upgrade it now?" and runs [`db upgrade`](#db-upgrade) at the end; declined (or no terminal without `--yes`), postgres stays on its old major, pinned, until `./portcullis db upgrade`. `--skip-backup` is refused then. On Kubernetes the same for `charts/portcullis/images.json`'s CloudNativePG image: the release keeps the Cluster's running image until `db upgrade` (the chart refuses any other major).
 
 | Option | Meaning |
 |--------|---------|
@@ -299,7 +299,7 @@ Updates a running installation after `git pull`:
 portcullis db status
 ```
 
-Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgrade that stopped part-way, the major `docker-compose.yml` runs, and the pin (`.portcullis-db-pin.yml`) that keeps postgres on its old major until it is upgraded. Docker and Podman.
+Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgrade that stopped part-way, the major `docker-compose.yml` runs, and the pin (`.portcullis-db-pin.yml`) that keeps postgres on its old major until it is upgraded. Kubernetes: the data's major as CloudNativePG records it (`pgDataImageInfo`) and its phase, the major `charts/portcullis/images.json` runs, the Cluster's image, a pending upgrade and one under way.
 
 ### db upgrade
 
@@ -307,13 +307,23 @@ Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgr
 portcullis db upgrade [--yes] [--no-data-check] [--resume]
 ```
 
-Upgrades core's PostgreSQL to `docker-compose.yml`'s major ([contracts §13.19](../guides/integration-contracts.md), "Core databases"): Keycloak stopped (**sign-in is down** until the end), a full backup and its dump's trial restore into a throwaway old-major server, PostgreSQL stopped, `pg_upgrade` in the Hub's pinned helper (as the apps' upgrades; `pg_amcheck` before and after), PostgreSQL and Keycloak started and checked, `keycloak configure`, the old cluster's files removed. Any failure rolls back: the helper's own undo before the new server started, otherwise the volume recreated on the old major and the dump restored; the backup is kept. Kubernetes (CloudNativePG) isn't supported yet.
+Upgrades core's PostgreSQL to `docker-compose.yml`'s major ([contracts §13.19](../guides/integration-contracts.md), "Core databases"): Keycloak stopped (**sign-in is down** until the end), a full backup and its dump's trial restore into a throwaway old-major server, PostgreSQL stopped, `pg_upgrade` in the Hub's pinned helper (as the apps' upgrades; `pg_amcheck` before and after), PostgreSQL and Keycloak started and checked, `keycloak configure`, the old cluster's files removed. Any failure rolls back: the helper's own undo before the new server started, otherwise the volume recreated on the old major and the dump restored; the backup is kept.
+
+**Kubernetes (CloudNativePG, high availability included)** upgrades to `charts/portcullis/images.json`'s major with CloudNativePG's own in-place upgrade (`pg_upgrade --link` in its `<primary>-major-upgrade` Job; the replicas are re-cloned after). In order:
+
+1. In HA, nodeadm's **database-upgrade hold** (its op lock, recorded: no drain, maintenance window, cordon, label change or node removal until it ends; a revocation is never held up). nodeadm refuses it while a revocation is under way or a certificate still waits to be revoked, a node is being removed, or a node is in a maintenance window. The descheduler is paused.
+2. **Refused, with nothing changed**, unless: the Cluster is healthy with every instance ready and the primary its target, no upgrade is under way, the new image is the same CloudNativePG flavour and repository as the running one, no extension besides `plpgsql` is installed, the primary's volume has 256 MiB + 10 % of the data free, the archive (when on) is archiving, and CloudNativePG's operator runs its pinned image. In HA also: every main server Ready, as many instances as the chart wants, each on a Ready, schedulable, non-small server at the primary site (servers only, one per server), and enough such servers for every re-clone.
+3. Keycloak and LLDAP stopped (**sign-in and directory changes are down**; signing out everyone or a person — sessions in Valkey — keeps working), `pg_amcheck`, `./portcullis backup` (its `postgres.dump` and `lldap.dump` taken now), both checked with `pg_restore --list` and restored into a throwaway PostgreSQL of the old image (a pod in `cnpg-system` with no network); with the backup destination on, a base backup that completes first.
+4. One change: the Cluster's `imageName` and, with the archive on, its `serverName` → `portcullis-pg-<id>-pg<new>` (a new archive per major: PITR doesn't cross majors, and the old one stays intact). The upgrade is watched; the hold is renewed meanwhile.
+5. After it: `ANALYZE` (`vacuumdb --missing-stats-only`), the re-cloned replicas, the version, `pg_amcheck`, `up` (Keycloak and LLDAP back; the first base backup of the new archive), `keycloak configure`, LLDAP's people the same as before, and in HA a synchronous standby back.
+
+A failure **before CloudNativePG's Job completed** (the Job failed, it ran out of time, or a main server went NotReady) is rolled back the way CloudNativePG supports: the old image and `serverName` set back, the operator deletes the Job and starts the old major on its untouched data. A failure **after** it (the new major runs but a check fails) restores the backup's dumps into the upgraded cluster (the databases before that kept as `<db>_pre_restore` until it is healthy). The backup is kept either way. An upgrade the CLI didn't see to its end (it was interrupted) is recorded in `secrets/kube/db-upgrade.json`; `--resume` watches it again from where it is, then finishes or rolls back.
 
 | Option | Meaning |
 |--------|---------|
 | `--yes` | Don't ask (scripts / CI); without a terminal it is required |
 | `--no-data-check` | Skip `pg_amcheck` (very big databases) |
-| `--resume` | Undo an upgrade that stopped part-way, start PostgreSQL (pinned) and Keycloak again |
+| `--resume` | Undo an upgrade that stopped part-way, start PostgreSQL (pinned) and Keycloak again; Kubernetes: watch an interrupted upgrade to its end (or roll it back) and release nodeadm's hold |
 
 See [Upgrading](upgrading.md).
 
