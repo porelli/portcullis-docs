@@ -1471,7 +1471,7 @@ The physical drills k3d can't do, on dedicated test VMs (three servers at
 destructive drills are approved there and nowhere else. It runs only for a
 `workflow_dispatch` with `-f runner=builder` (it needs the builder's network
 and the VMs' secrets; push, pull requests and `workflow_call` never reach
-it), 330 min (the drills 240 of them). The VM inventory, SSH key and host keys are repository
+it), 390 min (the drills 270 of them). The VM inventory, SSH key and host keys are repository
 secrets, written into a 0700 directory as 0600 files by the access step,
 masked (every VM address, the inventory's domain, LAN range and SSH user,
 before anything prints them), never in an artifact, and removed by an
