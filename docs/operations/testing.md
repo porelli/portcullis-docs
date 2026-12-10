@@ -1487,7 +1487,9 @@ before anything prints them), never in an artifact, and removed by an
 `always()` step.
 
 - **Setup** (`.github/ci/e2e-ha-vm-setup.sh`): the runner's tools; reset
-  (k3s and Portcullis uninstalled, a reboot); prep (packages, the apt timers
+  (k3s and Portcullis uninstalled, a reboot); prep (packages, the SSM agent
+  stopped and disabled so the account's SSM Patch Manager association can't
+  patch and reboot a VM mid-run, the apt timers
   and `unattended-upgrades` turned off so `needrestart` can't restart k3s
   mid-run, no automatic reboot and any one already scheduled cancelled (a
   fresh EC2 instance's first upgrade run schedules one), softdog loaded at
@@ -2082,11 +2084,16 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   credentials on the machine), a security group with no inbound rule at all
   (the runner only dials out), 150 GB gp3, tags `portcullis-ci=runner`, the
   run and the leg. The pre-runner script `.github/ci/ec2-runner/bootstrap.sh`
-  first stops and masks apt's timers and unattended-upgrades and turns
-  automatic reboots off (a fresh Ubuntu instance's first unattended-upgrades
-  run rebooted a runner 3.5 minutes after launch, and a just-in-time runner
-  never comes back from a reboot: the job fails with "the runner lost
-  communication"), then runs `shutdown -h +240` (a runner nobody tears down
+  first turns off every way the instance could reboot under the job (a
+  just-in-time runner never comes back from a reboot: the job fails with
+  "the runner lost communication"). The SSM agent is stopped and disabled:
+  an account-wide SSM Patch Manager association (`AWS-RunPatchBaseline`
+  Install on every managed instance) reached new runners about 30 seconds
+  after launch and rebooted them minutes later, and a managed instance also
+  gets an instance profile attached by the account's Quick Setup. Reboots
+  are masked (`reboot.target`, `ctrl-alt-del.target`, `kexec.target`; the
+  deadline is a power-off), and unattended-upgrades is stopped and masked
+  with automatic reboots off. Then it runs `shutdown -h +240` (a runner nobody tears down
   powers off within 4 hours), then installs what the HA k3d jobs use from GitHub's image
   (Docker + buildx + compose, git, jq, yq at its pin, Python, the NSS tools)
   and the `runner` user.
