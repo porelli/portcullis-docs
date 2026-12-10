@@ -1487,7 +1487,9 @@ before anything prints them), never in an artifact, and removed by an
 `always()` step.
 
 - **Setup** (`.github/ci/e2e-ha-vm-setup.sh`): the runner's tools; reset
-  (k3s and Portcullis uninstalled, a reboot); prep (packages, the apt timers
+  (k3s and Portcullis uninstalled, a reboot); prep (packages, the SSM agent
+  stopped and disabled so the account's SSM Patch Manager association can't
+  patch and reboot a VM mid-run, the apt timers
   and `unattended-upgrades` turned off so `needrestart` can't restart k3s
   mid-run, no automatic reboot and any one already scheduled cancelled (a
   fresh EC2 instance's first upgrade run schedules one), softdog loaded at
@@ -2067,7 +2069,10 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   runner) → `ec2-start` (per leg: a short-lived installation token of the
   runner GitHub App, AWS through GitHub OIDC, then
   `machulav/ec2-github-runner` pinned by commit: a just-in-time, single-job
-  runner; spot first, on-demand if spot fails) → `e2e-ha-k3d-ec2` (per leg on
+  runner; on-demand by default, or with `-f ec2_market=spot` spot first and
+  on-demand if spot can't start — cheaper, but a spot reclaim mid-leg fails
+  that leg, as it did to a shard 40 minutes in on the first run) →
+  `e2e-ha-k3d-ec2` (per leg on
   its runner: `e2e-ha-k3d`'s or the sites job's steps, plus a CPU / memory
   sampler whose peaks go into the step summary) → `ec2-stop` (`always()`:
   every instance of the run terminated by its tags, its runner registrations
@@ -2079,8 +2084,17 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   credentials on the machine), a security group with no inbound rule at all
   (the runner only dials out), 150 GB gp3, tags `portcullis-ci=runner`, the
   run and the leg. The pre-runner script `.github/ci/ec2-runner/bootstrap.sh`
-  first runs `shutdown -h +240` (a runner nobody tears down powers off
-  within 4 hours), then installs what the HA k3d jobs use from GitHub's image
+  first turns off every way the instance could reboot under the job (a
+  just-in-time runner never comes back from a reboot: the job fails with
+  "the runner lost communication"). The SSM agent is stopped and disabled:
+  an account-wide SSM Patch Manager association (`AWS-RunPatchBaseline`
+  Install on every managed instance) reached new runners about 30 seconds
+  after launch and rebooted them minutes later, and a managed instance also
+  gets an instance profile attached by the account's Quick Setup. Reboots
+  are masked (`reboot.target`, `ctrl-alt-del.target`, `kexec.target`; the
+  deadline is a power-off), and unattended-upgrades is stopped and masked
+  with automatic reboots off. Then it runs `shutdown -h +240` (a runner nobody tears down
+  powers off within 4 hours), then installs what the HA k3d jobs use from GitHub's image
   (Docker + buildx + compose, git, jq, yq at its pin, Python, the NSS tools)
   and the `runner` user.
 - **The reaper:** `.github/workflows/ec2-reaper.yml`, hourly (and by hand),
