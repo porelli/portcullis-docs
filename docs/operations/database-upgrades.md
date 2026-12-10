@@ -19,6 +19,8 @@ The doctor reports the same as `db_upgrade_pending`, `db_upgrade_kept` (warnings
 
 If a new template version **can't** upgrade an enabled instance's data at all (it doesn't list that major in `upgrade_from`), the source sync keeps the **previous commit** of the whole template source and says why on Settings → Templates, as it does for a version without a valid template.
 
+**Security updates continue while an upgrade waits.** An "upgrade available" database keeps running its current major, but not frozen on the image that last ran it: it gets its own major's newest patch release (the Hub's engine catalogue, kept current), in the same image flavour (for example `-alpine`), never another major. If the Hub has no newer image of that major in that flavour, the doctor says "security updates stopped for PostgreSQL 15: upgrade recommended".
+
 ## Running an upgrade
 
 Press **Upgrade the database…** on the Database card. The dialog shows the plan — each service and its hop, for example `vikunja-db: PostgreSQL 17 → 18`, the steps, and anything that stops it from running now. To start it:
