@@ -67,6 +67,7 @@ field.
 | `vpn` | object | No | **NEW (VPN).** The app is a VPN the Hub can wire as a VPN provider. See [vpn](#vpn) |
 | `placement` | `any` or `primary_only` | No (default `any`) | **NEW (multiple servers).** Whether an instance may run on a worker server. See [placement](#placement) |
 | `mail` | object | No | **NEW (mail provider).** The app is a mail server the Hub can wire into the mail slot. See [mail](#mail) |
+| `updates` | object | No | **NEW (app updates).** The template's own major and the updates that fix advisories. See [updates](#updates) |
 
 **Categories** (`category`; the schema refuses any other slug), in the
 Marketplace's order, with the label the Hub shows:
@@ -1123,7 +1124,7 @@ settings on standard input
 | `service` | service | Yes | Where it runs (a running container of this instance) |
 | `command` | non-empty list of non-empty strings, no control characters | Yes | argv, run directly (never through `sh -c`) |
 | `user` | string | No | User to run as (default: the container's) |
-| `when` | list of `start`, `settings_change`, `membership_change`, `credential_change`, `db_upgraded` (at least one), or exactly `[ai]`, or exactly `[vpn]` | Yes | `start`: after every successful start; `settings_change`: after a save that changed its input; `membership_change`: after people joining or leaving changed its input; `credential_change`: right after a file-share password was created, regenerated, revoked or voided (also how a revocation is applied live: within 8 s). A hook whose last run failed runs again at its next trigger. **NEW (AI support)** `ai`: run only by AI support (`mint`, `revoke`, `on_change` of the [ai](#ai) block), never by settings deliveries or a retry; it gets the AI stdin instead of the settings and its stdout is never stored ([contracts §15.5](integration-contracts.md#155-identity-modes-tool-policy-and-hook-io)). `ai` can't be combined with another trigger, and no delivery `{hook}` or `reload: {hook}` may name such a hook. **NEW (database upgrades)** `db_upgraded`: after a database upgrade started the app on the new major; a failure rolls the upgrade back ([databases](#databases)). **NEW (VPN)** `vpn`: run only by the VPN machinery, as the [vpn](#vpn) block's identity or DNS hook, with the VPN stdin; the same rules as `ai` (alone, named by the block, never a delivery or reload hook) |
+| `when` | list of `start`, `settings_change`, `membership_change`, `credential_change`, `db_upgraded`, `updated` (at least one), or exactly `[ai]`, or exactly `[vpn]` | Yes | `start`: after every successful start; `settings_change`: after a save that changed its input; `membership_change`: after people joining or leaving changed its input; `credential_change`: right after a file-share password was created, regenerated, revoked or voided (also how a revocation is applied live: within 8 s). A hook whose last run failed runs again at its next trigger. **NEW (AI support)** `ai`: run only by AI support (`mint`, `revoke`, `on_change` of the [ai](#ai) block), never by settings deliveries or a retry; it gets the AI stdin instead of the settings and its stdout is never stored ([contracts §15.5](integration-contracts.md#155-identity-modes-tool-policy-and-hook-io)). `ai` can't be combined with another trigger, and no delivery `{hook}` or `reload: {hook}` may name such a hook. **NEW (database upgrades)** `db_upgraded`: after a database upgrade started the app on the new major; a failure rolls the upgrade back ([databases](#databases)). **NEW (app updates)** `updated`: after an app update started the new version and every service is ready; a failure rolls the update back ([updates](#updates)). **NEW (VPN)** `vpn`: run only by the VPN machinery, as the [vpn](#vpn) block's identity or DNS hook, with the VPN stdin; the same rules as `ai` (alone, named by the block, never a delivery or reload hook) |
 | `timeout` | Go duration, e.g. `60s` | No (default `30s`) | At most `10m` |
 
 A hook of a template with `person_secret` options also gets `credentials` on
@@ -1775,6 +1776,34 @@ test on the upgraded data. Images with extensions the official image
 lacks (Immich's VectorChord) can't use `pg_upgrade` and get no entry yet.
 New PostgreSQL 18 installs turn data checksums on by default; upgraded
 data keeps what it had.
+
+## updates
+
+**NEW (app updates).** Optional. An instance keeps running the template
+version it was installed or last updated with; this block tells the Hub
+how to judge an update of the template
+([contracts §11.12, §13.21](integration-contracts.md#1321-updates-block-new-app-updates)).
+
+```yaml
+updates:
+  major: 2
+  security:
+    - service: vikunja
+      fixed_in: "2.8.1"
+      advisories: [GHSA-xxxx-xxxx-xxxx, CVE-2026-12345]
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `major` | integer 1–1000 | No (default 1) | The template's own major: raise it for a breaking change of the template itself (settings, data, routes). An update that raises it is a major update, applied automatically only to instances in mode "majors too" |
+| `security` | list (at most 50) | No | Updates that fix advisories: an update that moves `service`'s image tag from below `fixed_in` to it or later is flagged as a security update; held longer than the Hub's security delay, the doctor warns |
+| `security[].service` | string | Yes | A compose service whose image tag is a version |
+| `security[].fixed_in` | string | Yes | A version (numbers and dots, like `2.8.1`) |
+| `security[].advisories` | list of 1–20 ids | Yes | `GHSA-xxxx-xxxx-xxxx` or `CVE-YYYY-NNNN` |
+
+Entries name a version, not a digest, so later Dependabot bumps keep them
+true. Add the entry to a Dependabot security PR before it merges (or right
+after): Dependabot's commit carries no advisory the Hub could read.
 
 ## derived_volumes
 
