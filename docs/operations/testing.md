@@ -1031,7 +1031,7 @@ fake zone's. `tests/e2e/e2e_mail.py` runs, in order:
 - **12 hostile_provider_contained**: `mail-fake` in hostile mode while wired:
     - none of its forbidden records reaches the zone (`mail_records_wrong` names them), and no mass-removal document is sent;
     - the over-wide `allowed_ips` row is revoked (`mail_lan_only_unenforced`);
-    - a void whose verification fails stops it (`mail_void_pending`, no container left running). The fake keeps its store in its data volume, so it survives the void-mode start, as a real provider's does. It keeps one password through the void and through the Hub's revoke of it.
+    - a void whose verification fails stops it (`mail_void_pending`, no container left running). The fake keeps its store in its data volume, so it survives the void-mode start, as a real provider's does. It keeps one password through the void and through the Hub's revoke of it: whichever holder's comes first, a person's or an app sender's (the Hub's verification lists the senders too).
 - **14 template_change_holds**: the wired template's files change and the Hub syncs: no container is recreated, the provider is held (`mail_provider_refused`), and the mail routes still answer `200` (Ruling R-HH1: the held provider keeps serving); a confirmation clears the hold and the routes keep answering.
 - **15 conformance_stalwart**: `run.py --level full` against the wired `stalwart`.
 - **16 conformance_fake_api**: `run.py --level api` against `mail-fake`, wired for the run. Then the switch back to `stalwart`, whose store still holds the accounts of 15's conformance documents (Ruling R-SWITCH-BASE-3: kept, a real-world case):
@@ -1127,7 +1127,9 @@ UI) runs, in order:
   token routers, each path router with its host's reason.
 - **mail_unwired_refuses**: `./portcullis mail disable --force`:
   `mail_sender_unwired` is listed, `POST /api/me/email/verify` answers 409,
-  and the instance's restart stops at `fxa-mail-check` (exit 1).
+  and the instance's restart stops at `fxa-mail-check` (exit 1). The test
+  tells that run from the earlier one by container and start time: compose
+  may start the same exited `fxa-mail-check` container again.
 
 The accounts database is read as root inside `fxa-db` (the password stays
 in that container's environment). Every password, code and token is masked
