@@ -44,7 +44,7 @@ The operation then runs in the background with the usual progress panel:
 
 **Downtime** is the backup's copy (the biggest part for large instances), the trial start, and the upgrade itself — seconds to minutes for PostgreSQL's link mode; for MariaDB and MySQL about two starts of the server plus the table check, which reads every table.
 
-**MongoDB** upgrades one major at a time (6.0 → 7.0 → 8.0), each step with its own server image, raising the feature compatibility version after each. MongoDB 8 doesn't run on Linux kernels 6.19 to 7.0.12: on such a host the upgrade to 8 is refused until the kernel is updated.
+**MongoDB** upgrades one major at a time (6.0 → 7.0 → 8.0), each step with its own server image, raising the feature compatibility version after each. MongoDB 8 and 9 don't run on Linux kernels 6.19 to 7.0.13 (7.0.14 is the first fixed kernel): on such a host the upgrade to 8 or 9 is refused until the kernel is updated.
 
 **Elasticsearch** (Nextcloud's full-text search) holds only an index the app rebuilds: its upgrade empties the index and the new server starts on it; Nextcloud's indexer then rebuilds it (search finds files again as it goes, which can take hours on a large instance).
 
