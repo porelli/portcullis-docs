@@ -48,6 +48,8 @@ The operation then runs in the background with the usual progress panel:
 
 **Elasticsearch** (Nextcloud's full-text search) holds only an index the app rebuilds: its upgrade empties the index and the new server starts on it; Nextcloud's indexer then rebuilds it (search finds files again as it goes, which can take hours on a large instance).
 
+**PostgreSQL 19.** The templates that bundle PostgreSQL move to 19 (from 18, and straight from 16 or 17 for older data: one step). Nextcloud stays on 18 until a Nextcloud release lists 19 as supported. Portcullis's own database moves with `./portcullis db upgrade` (Docker / Podman and Kubernetes alike).
+
 **MariaDB and MySQL release series.** Their "major" is the release series (11.8, 8.4). MariaDB upgrades to the next series, or from one long-term release (LTS) to the next (11.8 → 12.3); MySQL from one LTS to the next (8.4 → 9.7), never skipping one.
 
 **If anything fails**, or you press **Stop**, everything is put back as it was: for PostgreSQL, before the new server has started on the data, the helper undoes its own work (the original files were never changed); after that — and for MariaDB and MySQL from the moment the new server touched the data, since neither can go back — the database volumes are refilled from the backup. The old server starts again and the instance is "upgrade available" (or "upgrade needed") as before. The backup is kept either way.
