@@ -1865,9 +1865,9 @@ Dependabot. They are still checked by the pin-enforcement step.
 
 #### Auto-merge
 
-Core, the Hub and the templates share one auto-merge workflow,
-`.github/workflows/dependabot-automerge.yml`. Its logic lives in
-`.github/automerge/automerge.sh`, which is identical in all three repos and
+Core, the Hub, the templates and portcullis-keycloak share one auto-merge
+workflow, `.github/workflows/dependabot-automerge.yml`. Its logic lives in
+`.github/automerge/automerge.sh`, which is identical in all four repos and
 tested by `.github/automerge/test.sh`. The workflow runs after the required
 workflows finish on a Dependabot PR and never checks out PR code:
 
@@ -1893,6 +1893,16 @@ gh workflow run dependabot-automerge.yml -f pr=<n> -f dry_run=false
 Run it from a checkout of the repo, or add `-R porelli/<repo>`. Check the PR
 first: a 5xx can still have merged it. Leave out `-f dry_run=false` to see
 the decision without acting on it.
+
+**After a merge the main workflows are dispatched on main.** A merge made with
+`GITHUB_TOKEN` starts no push workflows, so the workflow starts them itself.
+It skips a workflow while a run of it is queued, waiting or running on main,
+because the dispatch would cancel that run through the concurrency group. The
+check reads each run GitHub lists for main and counts it only while that run's
+own status is still not completed. It never trusts the list's count alone:
+core #132 was once skipped on a count that had no run behind it. The skip
+line names the run, for example `Skipped ci.yml: run 123 is in_progress on
+main`.
 
 The workflow doesn't ask Dependabot to rebase. Dependabot ignores
 `@dependabot rebase` comments posted with the workflow's `GITHUB_TOKEN` (or by
