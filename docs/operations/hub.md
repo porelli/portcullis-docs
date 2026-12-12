@@ -547,7 +547,7 @@ Every app keeps running the template version and images it was installed or last
 
 **Update now** stops the app, backs it up (always: no way to skip it), starts the new version and checks it (every container healthy, plus the template's own `updated` checks). If anything fails, the backup is put back and the previous version starts again; automatic updates of that app are then **paused** until you click **Resume automatic updates** (or update it by hand successfully). The progress panel shows each step; **Stop** puts the previous version back. The backup stays in the Backups tab (reason `update`).
 
-**Settings → Updates** has the maintenance window (03:00–05:00 server time by default; it may cross midnight), the security delay, and the list of every app's update with **Check for updates** (a template sync) and **Update all minors** (every patch and minor update, one app at a time; **Stop after the current app**).
+**Settings → Updates** has the maintenance window (03:00–05:00 server time by default; it may cross midnight), the security delay, and the list of every app's update with **Check for updates** (a template sync) and **Update all minors** (every patch and minor update, one app at a time; **Stop after the current app**). While it runs, each app's row shows whether it is queued, updating, or what happened to it; the last batch's outcome stays in the rows. The mail provider has the same up to date / update available states, applied in its Mail tab.
 
 Not held: the server's mail provider (its own confirm on the Mail tab), and apps from a local path source. Two instances of one app on different versions share the template's support files: update them together.
 
