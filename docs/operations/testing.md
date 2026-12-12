@@ -1432,7 +1432,10 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
   `ha_sentinel_promotion` (the replica promoted within 30 s, a session
   survives), `ha_vault_leader_loss` (an active voter again within 30 s, or
   90 s through the liveness watchdog), `ha_hub_lease_handover` (a second Hub
-  never writes, then takes over), `ha_published_docs` (a group's removal on
+  never writes, then takes over; it runs out of the hub Service with copies
+  of the Hub's own NetworkPolicies selecting it alone — the chart's
+  `kube-api` policy selects only the hub and traefik components —, removed
+  afterwards), `ha_published_docs` (a group's removal on
   every group-gate replica within 20 s), `ha_signin_continuity` (300
   sign-ins while Keycloak, group-gate and forward-auth replicas are killed:
   at most 5 fail), `ha_coredns_node_kill`, `ha_ldap_node_cut` (one sign-in
@@ -1451,7 +1454,9 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
   three on the master within 90 s, at most 3 of 30 sign-ins failing),
   `ha_rebalance` (every replicated
   core pod without a claim packed onto one server by cordoning the others
-  and deleting their pods, then uncordoned: the descheduler spreads them
+  and deleting their pods, a sign-in served by the packed layout — the
+  deletes bypass the PodDisruptionBudgets, so the packing's own outage ends
+  before the count starts —, then uncordoned: the descheduler spreads them
   again within 10 min, at most 3 of the sign-ins made meanwhile failing) and
   `ha_n_minus_1` (the check's placement against the scheduler's on a
   drained node).
