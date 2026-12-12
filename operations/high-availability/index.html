@@ -1,0 +1,4729 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Self-hosted YubiKey authentication gateway">
+      
+      
+      
+        <link rel="canonical" href="https://porelli.github.io/portcullis-docs/operations/high-availability/">
+      
+      
+      
+      
+        <link rel="prev" href="../kubernetes/">
+      
+      
+        <link rel="next" href="../vpn/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.svg">
+      <meta name="generator" content="zensical-0.1.5">
+    
+    
+      
+        <title>High Availability (experimental) - Portcullis</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.5cb9f1ba.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Portcullis" class="md-header__button md-logo" aria-label="Portcullis" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Portcullis">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Portcullis
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              High Availability (experimental)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/porelli/portcullis" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    porelli/portcullis
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Portcullis" class="md-nav__button md-logo" aria-label="Portcullis" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Portcullis">
+
+    </a>
+    Portcullis
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/porelli/portcullis" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    porelli/portcullis
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Setup
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Setup
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../setup/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quick Start
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../setup/dns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  DNS Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../setup/certificates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Certificates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../setup/mail/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Mail Server
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../apps/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  App Catalog
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  App Catalog
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/ai-chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💬 AI Chat
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/litellm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🤖 LiteLLM
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💬 Matrix (Synapse + Element)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/mattermost/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💬 Mattermost
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/cadcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📏 CADCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/designcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📐 DesignCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/effectcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🎬 EffectCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/figcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🧩 FigCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/filmcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🎞 FilmCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/lightcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🌅 LightCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/photocraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📷 PhotoCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/soundcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🎚 SoundCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/texturecraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🧱 TextureCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/vectorcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🖋 VectorCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/cloudbeaver/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🗃 CloudBeaver
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/gitlab/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🦊 GitLab
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/gitea/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🍵 Gitea
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/actual-budget/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💰 Actual Budget
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/firefly-iii/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💸 Firefly III
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/esphome/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📟 ESPHome
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/homeassistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🏠 Home Assistant
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/zigbee2mqtt/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🐝 Zigbee2MQTT
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/motioneye/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📹 motionEye
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/stalwart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📬 Stalwart
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/immich/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📷 Immich
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/jellyfin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📺 Jellyfin
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/plex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🎬 Plex
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/grafana/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📊 Grafana
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/scrutiny/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  💾 Scrutiny
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/adguard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🛡 AdGuard Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/pihole/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🚫 Pi-hole
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/craft-anything/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🔍 Craft Anything
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/deckcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📽 DeckCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/dokuwiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📝 DokuWiki
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/firefox-sync/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🦊 Firefox Sync
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/firefox-sync-fxa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🦊 Firefox Sync + own accounts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/gridcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🧮 GridCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/kanboard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📋 Kanboard
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/mealie/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🍽 Mealie
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/nextcloud/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  ☁️ Nextcloud
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/oxicloud/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🗂 OxiCloud
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/paperless/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📄 Paperless-ngx
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/pdfcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📄 PdfCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/vikunja/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  ✅ Vikunja
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/wiki/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📖 Wiki.js
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/wordcraft/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📝 WordCraft
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/docs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📄 Docs Site
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/guacamole/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🖥 Apache Guacamole
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/vaultwarden/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🔐 Vaultwarden
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/samba/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  📂 Samba
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/headscale/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🌐 Headscale
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../apps/netbird/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  🐦 NetBird
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The Portcullis CLI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-an-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Adding an App
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/manifest-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manifest Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/saml-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  SAML Integration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/header-auth-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Header Auth Pattern
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/connect-your-ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Connect Your AI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/third-party-apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Third-Party Apps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/integration-contracts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Integration Contracts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Operations
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Operations
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CLI Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../upgrading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Upgrading & Releases
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rootless-podman/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rootless Podman
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes (experimental)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  High Availability (experimental)
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  High Availability (experimental)
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The model
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Requirements
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Requirements">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#host-settings-for-ha-nodes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host settings for HA nodes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-first-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The first node
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#adding-nodes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding nodes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#turning-ha-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Turning HA on
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ha-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The HA page
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-failure-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What a failure does
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What a failure does">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebalancing-after-a-node-comes-back" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Rebalancing after a node comes back
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#power-off-failover-timing" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Power-off failover timing
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sign-in-through-a-node-loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sign-in through a node loss
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrade notes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#postgres-durability-the-trade-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Postgres durability: the trade-off
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dns-failover" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        DNS failover
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-vpn-after-a-failover" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The VPN after a failover
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Operations
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Operations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-three-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Keep three servers
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#planned-reboots-and-maintenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Planned reboots and maintenance
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removing-a-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing a node
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#revoking-a-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Revoking a node
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runbooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Runbooks
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Runbooks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-lost-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A lost server
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#two-members-on-one-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Two members on one server
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#postgres-degraded" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Postgres degraded
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-vault-member-pending" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A Vault member Pending
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-directory-outage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A directory outage
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sites" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sites
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vpn/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  VPN
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../servers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Multiple Servers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ssh-access/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  SSH Access
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Backups
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database-upgrades/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Database Upgrades
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../monitoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Monitoring
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hardening/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security & Hardening
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../groups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Groups & Access Control
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../auth-policies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sign-in Methods & Templates
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hub/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Hub Management
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../file-sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  File Sharing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mail/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Mail
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI Support
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Testing & CI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The model
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Requirements
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Requirements">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#host-settings-for-ha-nodes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host settings for HA nodes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-first-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The first node
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#adding-nodes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding nodes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#turning-ha-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Turning HA on
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-ha-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The HA page
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-failure-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What a failure does
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What a failure does">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rebalancing-after-a-node-comes-back" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Rebalancing after a node comes back
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#power-off-failover-timing" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Power-off failover timing
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sign-in-through-a-node-loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sign-in through a node loss
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrade notes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#postgres-durability-the-trade-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Postgres durability: the trade-off
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dns-failover" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        DNS failover
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-vpn-after-a-failover" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The VPN after a failover
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Operations
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Operations">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-three-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Keep three servers
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#planned-reboots-and-maintenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Planned reboots and maintenance
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removing-a-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing a node
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#revoking-a-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Revoking a node
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runbooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Runbooks
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Runbooks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-lost-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A lost server
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#two-members-on-one-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Two members on one server
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#postgres-degraded" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Postgres degraded
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-vault-member-pending" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A Vault member Pending
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-directory-outage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A directory outage
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sites" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sites
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="high-availability">High Availability<a class="headerlink" href="#high-availability" title="Permanent link">&para;</a></h1>
+<div class="admonition warning">
+<p class="admonition-title">EXPERIMENTAL</p>
+<p>High availability is experimental. It is tested in CI on a k3d cluster
+and in drills on real machines, but it can change without notice, and
+there is no way back short of a backup, a fresh <code>init</code> and a restore.
+Try it on a test install first. The Hub's page says so too ("High
+availability is experimental"), and so does the confirmation of
+<code>./portcullis ha enable</code>.</p>
+</div>
+<p>With <strong>three or more machines</strong> running Portcullis on
+<a href="../kubernetes/">Kubernetes</a>, Portcullis survives the loss of any one of
+them: sign-in keeps working, no committed data is lost, and nothing ever
+runs with two writers. This page is the operator's guide: what you need, how
+to add machines, how to turn HA on, what each failure does and what to do
+afterwards. The interfaces are pinned in
+<a href="../../guides/integration-contracts/#20-high-availability-new-ha">contract §20</a>.</p>
+<p><strong>High availability itself doesn't run on Docker or <abbr title="Podman run by an unprivileged account: container root is that account, not host root">rootless Podman</abbr></strong>: it
+exists only on Kubernetes, and only on a cluster that <code>./portcullis init</code>
+installed itself. A few changes made for it apply to every install, Docker
+and Podman included: the directory-outage handling (a sign-in during an
+<abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> outage gets the "sign-in unavailable" page and nobody is signed out,
+<a href="../../guides/integration-contracts/#the-user-directory-unavailable-new-ha">contract §8.1</a>), <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr>'s LDAP
+timeouts (5 s to connect or read, idle pooled connections dropped after
+10 s), the Hub's <code>/healthz</code> answering JSON (<code>{"leading":true}</code>, still 200),
+the <abbr title="Forward authentication service redirecting to Keycloak for sign-in">oauth2-proxy</abbr> callback's rate limit (core's <code>oauth2-callback</code> and the
+<code>/oauth2/</code> router the Hub adds for each app on an <abbr title="Additional domain served alongside the primary Portcullis domain">extra domain</abbr>, both
+<code>rate-limit-auth</code>) and enroll refusing the reserved name
+<code>portcullis-readiness-none</code>.</p>
+<h2 id="the-model">The model<a class="headerlink" href="#the-model" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>One <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> cluster with embedded etcd.</strong> <code>./portcullis init --runtime
+  kubernetes</code> (without <code>--kube-context</code>) installs <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> on its host with
+  embedded etcd from the first boot, plus CloudNativePG (Postgres, one
+  <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr>), <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> on Postgres and Vault as a StatefulSet. So turning HA on
+  later reinstalls nothing (<a href="../kubernetes/#install">Kubernetes → Install</a>).</li>
+<li><strong>Nodes.</strong> Every machine is a <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> <strong>node</strong>. A node's Kubernetes name is its
+  <strong>server id</strong> (<code>^[a-z][a-z0-9-]{0,30}$</code>; the first node's is <code>node-1</code>
+  unless <code>PORTCULLIS_NODE_NAME</code> says otherwise). Nodes talk to each other
+  only over the node mesh <strong><code>pcmesh</code></strong> (kernel WireGuard, UDP 51830, subnet
+  <code>10.215.0.0/24</code>, the first node at <code>10.215.0.1</code>). etcd, the API server and
+  the kubelet listen on the mesh address only.</li>
+<li><strong>Servers and agents.</strong> A <strong>server</strong> is an etcd member and an API server;
+  an <strong>agent</strong> only runs pods. The Hub suggests a server while the cluster has
+  fewer than 3 healthy servers, then agents, and never suggests more than 5
+  servers. HA needs <strong>at least 3 nodes and 3 servers</strong>: etcd, Vault's raft and
+  the session store's Sentinels each need a majority of their voters, and 3
+  voters tolerate one failure. 2-node HA is refused.</li>
+<li><strong>Node classes.</strong> Each node has a class: <code>small</code> (below 3.5 GiB of RAM, or
+  a Raspberry Pi), <code>cloud</code> (a public address answers on it) or <code>home</code>. A small
+  node is tainted: it runs only quorum pieces (the Sentinels and the third
+  Vault voter) and the apps you pin there with <em>Runs on: Only</em>. It's the
+  cheap third voter.</li>
+<li><strong>Priorities.</strong> Every pod has a priority class (<code>portcullis-core</code> for core,
+  then <code>critical</code>, <code>high</code>, <code>normal</code> and <code>low</code> for apps), so when a failure
+  leaves too little room the lowest-priority apps stop first. The <strong><abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr>
+  check</strong> shows, before anything fails, whether the cluster could absorb the
+  loss of each node. Each app's priority and <em>Runs on</em> are on its
+  <a href="../hub/#availability-kubernetes">Availability tab</a>.</li>
+<li><strong>Fencing.</strong> A node that stops answering is <strong>fenced</strong> before anything it
+  ran moves: Self Node Remediation resets it through its watchdog, and only
+  after its safe time (<code>T_fence</code>, 150 s) does Kubernetes move its stateful
+  pods and their volumes. A partitioned node fences itself. That is how
+  "never two writers" holds through a network split.</li>
+<li><strong>Replicated storage for core.</strong> In HA, the Hub's, the domains service's
+  and the VPN service's volumes live on <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> with <strong>3 replicas</strong>, one
+  per server at <code>main</code>, never two on one node (<code>portcullis-core-replicated</code>):
+  no single node ever holds a volume's last copy; Postgres keeps a synchronous standby
+  (CloudNativePG); Vault and the gates replicate themselves.</li>
+<li><strong>The <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>.</strong> A small service (<code>domains frontdoor</code>) holds the main
+  domain's DNS credentials and keeps one address per healthy ingress node in
+  DNS, removing a dead node's address (DNS failover). In HA it also orders
+  the <abbr title="The primary Portcullis domain (PORTCULLIS_DOMAIN)">main domain</abbr>'s certificate with its own <abbr title="Automated Certificate Management Environment - protocol for issuing certificates">ACME</abbr> account
+  (<a href="#dns-failover">below</a>).</li>
+<li><strong><code>nodeadm</code></strong> enrols and removes nodes. It alone holds the <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> join token
+  (<a href="../hardening/#nodeadm-high-availability">Security &amp; Hardening → <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr></a>).
+  On each node, the host service <strong><code>portcullis-nodeagent</code></strong> applies the mesh
+  plan, runs the probes and installs <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> at the join.</li>
+</ul>
+<h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>The first node installed by <code>init</code></strong>, on Linux (amd64 or arm64) with
+  systemd (<a href="../kubernetes/#install">Kubernetes → Install</a>). A cluster named
+  with <code>--kube-context</code> stays single-node: <code>nodeadm</code> runs only where <code>init</code>
+  installed <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr>.</li>
+<li><strong>Three or more nodes, three of them servers</strong>, close to each other: a
+  server needs a round trip of 100 ms or less to every other server, an
+  agent 250 ms or less to every server (<a href="#sites">Sites</a>).</li>
+<li><strong>Storage nodes:</strong> at least 2 non-small nodes with storage on
+  (3 recommended), at the primary site <code>main</code>. A storage node needs
+  <code>open-iscsi</code> with <code>iscsid</code> running and the <code>iscsi_tcp</code> module,
+  <code>nfs-common</code>, a <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> data path that isn't a ZFS dataset (ext4, btrfs,
+  a zvol or a separate disk are fine), and, if <code>multipathd</code> is installed, a
+  blacklist for <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr>'s devices. <code>init</code> installs <code>open-iscsi</code> and
+  <code>nfs-common</code> on the first node after its one confirmation; on later nodes
+  install them yourself (the <abbr title="portcullis-nodeagent: the host service on every cluster node (the mesh, probes, k3s install), reached over pcmesh with mTLS">nodeagent</abbr>'s checks name what's missing).</li>
+<li><strong>Ingress nodes:</strong> at least 1 (2 recommended), nodes whose TCP 80 and 443
+  the internet reaches. A home node behind NAT can be an ingress node only if
+  your router forwards TCP 443 (and 80) to it and the public probe reaches it.</li>
+<li><strong>A watchdog on every node</strong> that holds replicated or core pods:
+  <code>/dev/watchdog</code>. Without one, fencing can't be confirmed there and no
+  stateful failover happens from that node. Many VMs have none; <code>modprobe
+  softdog</code> provides one (load it at boot, e.g. <code>echo softdog |
+  sudo tee /etc/modules-load.d/softdog.conf</code>).</li>
+<li><strong>The offsite backup destination</strong> set
+  (<code>./portcullis backup destination set</code>, <a href="../backups/#the-backup-destination-kubernetes">Backups → The backup
+  destination</a>). HA can't be
+  turned on without it.</li>
+<li><strong>An automated DNS provider</strong> for the <abbr title="The primary Portcullis domain (PORTCULLIS_DOMAIN)">main domain</abbr>, with its credentials in
+  <code>.env</code> (<code>DNS_PROVIDER</code>, <a href="../../setup/dns/">DNS</a>): in HA the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>
+  moves the <abbr title="The primary Portcullis domain (PORTCULLIS_DOMAIN)">main domain</abbr>'s addresses and orders its certificate.</li>
+<li><strong>Kernel WireGuard</strong> (Linux 5.6 or later) and the ports TCP 6443, 2379,
+  2380, 10250 and UDP 51830, 51840 free on every node, and <code>10.215.0.0/24</code>
+  unused there.</li>
+<li><strong>The AppArmor setting</strong> of <a href="../kubernetes/#postgres-never-starts-apparmor-stacking">Kubernetes → Troubleshooting</a>
+  on every node (<code>kernel.apparmor_restrict_unprivileged_unconfined</code> not 1).</li>
+<li><strong>Memory.</strong> Core pods request their measured usage plus a margin, below
+  their limits, and the <abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr> check counts requests. A node that takes over
+  pods after a failure can therefore run out of memory if they use more than
+  they requested (their limits are higher). Keep <abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr> green with headroom,
+  and watch <code>PortcullisSmallNodePressure</code> and the <a href="../hub/#usage">Usage</a> page.</li>
+</ul>
+<h3 id="host-settings-for-ha-nodes">Host settings for HA nodes<a class="headerlink" href="#host-settings-for-ha-nodes" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p><strong>Package updates must not restart <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> on their own.</strong> On Debian and
+  Ubuntu, <code>unattended-upgrades</code> runs <code>needrestart</code>, which restarts services
+  whose libraries changed, <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> included. A <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> restart on a server is a
+  short API outage, and with fewer than three servers it loses quorum
+  (<a href="#keep-three-servers">below</a>). Either keep <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> out of needrestart's
+  automatic restarts, for example:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># /etc/needrestart/conf.d/portcullis.conf</span>
+<span class="nv">$nrconf</span><span class="o">{</span>override_rc<span class="o">}{</span>qr<span class="o">(</span>^k3s<span class="o">)}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="m">0</span><span class="p">;</span>
+</code></pre></div>
+<p>or turn the automatic upgrades off and update one node at a time, by
+hand, while every other server is Ready (<code>./portcullis ha status</code>).
+Reboots for a new kernel are planned reboots
+(<a href="#planned-reboots-and-maintenance">Planned reboots</a>).</p>
+</li>
+</ul>
+<h2 id="the-first-node">The first node<a class="headerlink" href="#the-first-node" title="Permanent link">&para;</a></h2>
+<p>Install the first node as in <a href="../kubernetes/#install">Kubernetes → Install</a>:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/porelli/portcullis.git<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>portcullis
+./portcullis<span class="w"> </span>init<span class="w"> </span>--runtime<span class="w"> </span>kubernetes<span class="w"> </span>--domain<span class="w"> </span>example.com
+</code></pre></div>
+<p><code>init</code> runs the host checks, names everything it is going to install, asks
+once, then brings up <code>pcmesh</code>, the pinned <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> and the stack. The first node
+is a server at site <code>main</code>, an ingress node and (unless it is small) a
+storage node. Its class comes from its RAM and <code>PORTCULLIS_PUBLIC_IPV4</code>;
+<code>PORTCULLIS_NODE_CLASS=small|home|cloud</code> sets it. Until HA is on, the
+install runs the single-replica chart.</p>
+<h2 id="adding-nodes">Adding nodes<a class="headerlink" href="#adding-nodes" title="Permanent link">&para;</a></h2>
+<p>Add a node from the Hub (<strong>Settings → Servers → Add a cluster node</strong>, fresh
+sign-in) or from the CLI on the first node:</p>
+<div class="highlight"><pre><span></span><code>./portcullis<span class="w"> </span>node<span class="w"> </span>add<span class="w"> </span>n2<span class="w">                       </span><span class="c1"># role, class: the Hub's suggestion; site main</span>
+./portcullis<span class="w"> </span>node<span class="w"> </span>add<span class="w"> </span>n4<span class="w"> </span>--role<span class="w"> </span>agent<span class="w"> </span>--class<span class="w"> </span>cloud<span class="w"> </span>--site<span class="w"> </span>edge<span class="w"> </span>--public-endpoint<span class="w"> </span><span class="m">203</span>.0.113.7:51830
+</code></pre></div>
+<p>Both make a <strong><abbr title="A one-time secret from Settings → Servers, valid 15 minutes, shown once: pcj1.… for ./portcullis worker join (stdin), pcj2.… for a cluster node's join.sh (pasted when asked)">join code</abbr></strong> (<code>pcj2.…</code>): single use, valid 15 minutes, shown
+once, and never on a command line. The CLI prints the code alone on stdout
+and the one-liner and the rest on stderr, so <code>./portcullis node add n2 &gt;
+code</code> keeps it out of your terminal history. On the new machine run the
+one-liner and paste the code when it asks:</p>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://example.com/node/join.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sudo<span class="w"> </span>sh
+</code></pre></div>
+<p>(or, with the code in a root-owned 0600 file, <code>sudo sh join.sh --code-file
+&lt;path&gt;</code>). The script checks itself and the <abbr title="portcullis-nodeagent: the host service on every cluster node (the mesh, probes, k3s install), reached over pcmesh with mTLS">nodeagent</abbr> binary against the
+hashes in the code, then the <abbr title="portcullis-nodeagent: the host service on every cluster node (the mesh, probes, k3s install), reached over pcmesh with mTLS">nodeagent</abbr> proves the code's secret to <code>nodeadm</code>,
+gets the node's certificate, brings up <code>pcmesh</code>, and receives the <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> join
+material only once the mesh reaches it and the admission policies include
+its addresses (<code>./portcullis kube params-sync</code>, which the install host's
+<code>portcullis-kube-params.timer</code> runs every 30 s: joins wait while it is
+down). The Hub follows the enrolment in the progress panel: <code>enrolled</code> →
+<code>mesh_ready</code> → <code>k3s_joined</code> → <code>node_ready</code> → <code>storage_ready</code> → <code>done</code>.
+Between <code>mesh_ready</code> and <code>k3s_joined</code> it measures the node's round trips to
+every healthy server and refuses one that is too far (the refusal revokes
+the node). <strong>Stop enrolment</strong> ends it: an unused code is voided; a node that
+already enrolled is revoked, never just voided.</p>
+<p><strong>What you choose:</strong></p>
+<ul>
+<li><strong>Role.</strong> Server or agent; the default is the Hub's suggestion. <strong>Joining
+  as a server gives that machine full control of the cluster
+  (cluster-admin):</strong> it holds etcd's data and the cluster's keys. The Hub
+  warns about an even number of servers ("an even number of servers doesn't
+  add failure tolerance"). Server joins are never offered to AI tools.</li>
+<li><strong>Class.</strong> <code>home</code> by default (the machine is unknown until it joins), or
+  <code>cloud</code> or <code>small</code>.</li>
+<li><strong>Site.</strong> <code>main</code> by default (<a href="#sites">Sites</a>).</li>
+<li><strong>Ingress.</strong> On by default for <code>cloud</code>.</li>
+<li><strong>Storage.</strong> On by default for a non-small node at <code>main</code>; refused at
+  other sites (<code>storage nodes must be at the primary site (main) in this
+  version</code>).</li>
+<li><strong>Forwarded endpoint</strong> (<code>--public-endpoint &lt;ipv4&gt;:&lt;port&gt;</code>): the node is
+  behind NAT and the router forwards that UDP port to its UDP 51830. The
+  first node of a site needs one reachable node (<a href="#sites">Sites</a>); without
+  the flag its own address is checked at its enrolment (open UDP 51830 to
+  it).</li>
+</ul>
+<p>A cluster node's settings in the Hub are its <strong>name only</strong>. A name that was
+revoked can't be used again (its old kubelet certificate still names it):
+pick another id. <code>./portcullis node list</code> shows the nodes as the Hub lists
+them, joining ones included.</p>
+<h2 id="turning-ha-on">Turning HA on<a class="headerlink" href="#turning-ha-on" title="Permanent link">&para;</a></h2>
+<p>HA is turned on from the first node's command line only (there is no button
+in the Hub and no API for it):</p>
+<div class="highlight"><pre><span></span><code>./portcullis<span class="w"> </span>ha<span class="w"> </span>status<span class="w">      </span><span class="c1"># the checklist, quorum, nodes and guarantee</span>
+./portcullis<span class="w"> </span>ha<span class="w"> </span><span class="nb">enable</span><span class="w">      </span><span class="c1"># asks once, then runs the ten steps</span>
+</code></pre></div>
+<p><code>ha enable</code> first checks the same list the Hub's page shows; nothing
+changes while an item is red:</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3 or more nodes</td>
+<td>at least 3 nodes</td>
+</tr>
+<tr>
+<td>3 or more servers</td>
+<td>at least 3 servers</td>
+</tr>
+<tr>
+<td>Storage nodes</td>
+<td>at least 2 storage nodes (3 recommended)</td>
+</tr>
+<tr>
+<td>Ingress nodes</td>
+<td>at least 1 ingress node (2 recommended)</td>
+</tr>
+<tr>
+<td>Offsite backup destination</td>
+<td>set an offsite backup destination first</td>
+</tr>
+<tr>
+<td><abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr> check</td>
+<td>green (shown but not gated before the switch: the single-node shape can't be green; step 10 requires it)</td>
+</tr>
+<tr>
+<td>Watchdogs (fencing)</td>
+<td>every node that will hold replicated pods has a watchdog</td>
+</tr>
+<tr>
+<td>A reachable node at every site</td>
+<td>with 2 or more sites</td>
+</tr>
+<tr>
+<td>Servers within 100 ms of each other</td>
+<td>with 2 or more sites</td>
+</tr>
+<tr>
+<td>The <abbr title="The primary Portcullis domain (PORTCULLIS_DOMAIN)">main domain</abbr>'s DNS provider</td>
+<td>automated, with its credentials in <code>.env</code></td>
+</tr>
+<tr>
+<td>No unfinished Vault HA off</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>Then it asks you to type <code>enable</code> (<code>--yes</code> for scripts; without a terminal
+<code>--yes</code> is required) and runs, each step recorded in
+<code>secrets/kube/ha-enable.json</code> once it succeeded:</p>
+<ol>
+<li>the checklist all green;</li>
+<li>the confirmation;</li>
+<li><abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr>, fencing (Self Node Remediation), the snapshot controller,
+   cert-manager and CloudNativePG's backup plugin installed;</li>
+<li>the Hub, the domains service and the VPN service stopped while their
+   volumes are copied to the replicated tier and checked (the Hub's pages and
+   new VPN sign-ins are down);</li>
+<li>the switch: the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>'s credentials and the current certificate,
+   <code>PORTCULLIS_HA=on</code>, <code>./portcullis up</code>. <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> moves to the ingress nodes,
+   and <strong>sign-in is down for a few minutes</strong> while it restarts there and
+   <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr>, Vault and Postgres scale out. Monitoring may raise
+   <code>PortcullisQuorumLost</code> until the new voters are ready;</li>
+<li>Postgres: its <abbr title="Independent deployments of a template with their own data, settings, and groups">instances</abbr> and a synchronous standby;</li>
+<li>Vault: 3 raft voters;</li>
+<li>the session store: its replica and 3 Sentinels;</li>
+<li>the <abbr title="Certification Authority Authorization: DNS records naming which CA (and, with accounturi, which ACME account) may issue certificates for a name">CAA</abbr> account switch to the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>'s <abbr title="Automated Certificate Management Environment - protocol for issuing certificates">ACME</abbr> account. It relaxes the
+   <abbr title="Certification Authority Authorization: DNS records naming which CA (and, with accounturi, which ACME account) may issue certificates for a name">CAA</abbr> record to CA-only and <strong>waits until no cache can still hold the old
+   pin</strong> (its TTL + 1 minute, at most 15 minutes per run; a longer TTL means
+   running <code>ha enable</code> again later). The current certificate stays served
+   meanwhile. Then the old <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> <abbr title="Automated Certificate Management Environment - protocol for issuing certificates">ACME</abbr> volume is deleted;</li>
+<li><code>ha status</code> all green (waits up to 15 minutes).</li>
+</ol>
+<p>Stop it (Ctrl-C), or let a step fail, and the next <code>./portcullis ha enable</code>
+resumes at the first step not recorded. <strong>There is no <code>ha disable</code>:</strong>
+leaving HA is <code>backup</code> → <code>init</code> → <code>restore</code>.</p>
+<p><code>./portcullis ha status</code> prints whether HA is on, how far <code>ha enable</code> got,
+the checklist, the guarantee, the quorums (etcd, Vault, Sentinel), the
+<abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>'s state, each node (role, class, site, ready, fencing, <abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr>) and
+the warnings. In HA it also asks the Vault voters itself ("no active Vault"
+when none leads), warns below three Ready servers, and lists core
+components whose replicas all sit on one node, with the command that moves
+one. The exact <code>--help</code> is in the <a href="../cli/#ha-status">CLI Reference</a>.</p>
+<h2 id="the-ha-page">The HA page<a class="headerlink" href="#the-ha-page" title="Permanent link">&para;</a></h2>
+<p><strong>Settings → Servers</strong> in the Hub has a <strong>High availability</strong> section
+(administrators, Kubernetes only). It shows the
+experimental banner, whether HA is on, the guarantee, the checklist with the
+command to run, the warnings, the quorums, every node (role, class, site,
+ready, fencing, <em>If it fails (<abbr title="The check that every node's loss leaves room for what must keep running: green, yellow, red or unknown per node">N−1</abbr>)</em>), the sites, the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr> and each
+name's addresses with its worst case, the replicated volumes' health and
+the known gaps. The same view is the AI tool <code>ha_status</code> (read-only). Its
+only action is <strong>Maintenance on / off</strong> per node (administrators, a fresh
+sign-in, audited <code>ha.maintenance</code>; <a href="#planned-reboots-and-maintenance">Planned reboots and
+maintenance</a>), shown with the window's
+end.</p>
+<ul>
+<li><strong>Guarantee.</strong> "Zero loss on one failure" while Postgres has a synchronous
+  standby; "Degraded: one more failure may lose the last writes" while it
+  has none (<a href="#postgres-degraded">Postgres degraded</a>).</li>
+<li><strong>When <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> can't be read</strong> the page still answers, with the node items
+  red ("<abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr>'s snapshot isn't readable: …") and the guarantee Degraded.</li>
+<li><strong>Known gap:</strong> "Device enrolment (enroll) runs as one copy in HA: while its
+  node is down, new invites and certificate enrolments wait until it is back
+  on another node. Sign-in itself keeps working."</li>
+<li><strong>Credentials note</strong> for Porkbun: "Porkbun API keys can change every domain
+  in the account: Portcullis can't narrow them".</li>
+</ul>
+<p>The doctor adds the HA findings (<a href="../hub/#high-availability-checks">Hub → High availability
+checks</a>) and Prometheus the HA alerts
+(<a href="../monitoring/#high-availability-alerts">Monitoring → High availability</a>).</p>
+<h2 id="what-a-failure-does">What a failure does<a class="headerlink" href="#what-a-failure-does" title="Permanent link">&para;</a></h2>
+<p>Three or more nodes at one site, HA on:</p>
+<table>
+<thead>
+<tr>
+<th>Failure</th>
+<th>Sign-in</th>
+<th>Core and the Hub</th>
+<th>Apps</th>
+<th>Data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A server or agent dies</strong> (power loss, crash)</td>
+<td>Keeps working. <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr> and the gates serve from their other replicas; DNS drops the dead ingress node's address (<a href="#dns-failover">DNS failover</a>). A Postgres primary there: the synchronous standby is promoted, and for up to about a minute a sign-in can fail once (<a href="#sign-in-through-a-node-loss">Sign-in through a node loss</a>). A Valkey master there: the Sentinels promote the replica within seconds</td>
+<td>Vault: a new active voter within seconds. The Hub, the domains service and wg (one copy each) are fenced, then started elsewhere with their volume: <strong>within 5 minutes</strong> (administration waits; sign-in doesn't)</td>
+<td>An app without volumes starts elsewhere. An app's volumes are local to their node in this version: such an app waits for its node</td>
+<td>No committed loss</td>
+</tr>
+<tr>
+<td><strong>A storage disk dies</strong> with one copy per server</td>
+<td>Unaffected</td>
+<td>The volume stays attached and writable on its two other copies (degraded: <code>ha status</code> says so); its copy is rebuilt on that node once the disk is back</td>
+<td>—</td>
+<td>No loss</td>
+</tr>
+<tr>
+<td><strong>The node comes back</strong></td>
+<td>Unaffected</td>
+<td>Its replicas return to it: the scheduler places only new pods, so after a loss the survivors hold the moved replicas (two <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr> replicas, the session store's master and two Sentinels on one node, say), and a second loss of <em>that</em> node could take sign-in down. The <strong>rebalancer</strong> (below) moves them back within minutes once every node is Ready</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>The small node</strong> (third voter) dies</td>
+<td>Unaffected: each quorum keeps 2 of 3</td>
+<td>Unaffected</td>
+<td>Apps pinned there stop</td>
+<td>No loss</td>
+</tr>
+<tr>
+<td><strong>A partition</strong> cuts one node off</td>
+<td>The cut-off node fences itself (its watchdog resets it within <code>T_fence</code>); the rest carry on as if it died</td>
+<td>As above</td>
+<td>As above</td>
+<td>No loss, no divergence</td>
+</tr>
+<tr>
+<td><strong>A storage disk</strong> dies or fills</td>
+<td>Unaffected</td>
+<td>The volume runs on its other replica (degraded); <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> rebuilds a replica on another node</td>
+<td>—</td>
+<td>No loss</td>
+</tr>
+<tr>
+<td><strong>Two of three servers</strong> die</td>
+<td><strong>Down</strong>: etcd has no quorum, the API stops, nothing is promoted or moved. The survivor may reset itself</td>
+<td>Down</td>
+<td>Down</td>
+<td>No loss (fenced). Recovery: bring a server back, or <code>backup</code> → <code>init</code> → <code>restore</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="rebalancing-after-a-node-comes-back">Rebalancing after a node comes back<a class="headerlink" href="#rebalancing-after-a-node-comes-back" title="Permanent link">&para;</a></h3>
+<p>In HA, core runs the Kubernetes descheduler
+(<a href="https://github.com/kubernetes-sigs/descheduler">kubernetes-sigs/descheduler</a>,
+pinned by digest) as a CronJob every 3 minutes, in the core namespace:</p>
+<ul>
+<li><strong>Only the topology-spread strategy.</strong> It moves a core replica only when
+  a workload breaks its own spread (one node holding more of its replicas
+  than the spread allows), and only when another node can take the pod
+  (<code>nodeFit</code>). Pods with a volume claim stay where they are (their volume
+  is on that node), and a workload with one replica is never touched.</li>
+<li><strong>Never during a recovery.</strong> Each run first checks that every node of
+  the primary site is Ready; while one isn't, the run logs "skipped" and
+  ends without moving anything (a successful run, not a failed one).</li>
+<li><strong>Through the disruption budgets.</strong> Every move is an eviction, so a
+  workload never drops below its minimum: one replica moves at a time and
+  sign-in keeps working (a moved session-store master is a Sentinel
+  failover, a second or so).</li>
+<li><strong>Only core.</strong> It evicts in the core namespace only; apps are never
+  moved. Its rights: read nodes, pods, namespaces, priority classes,
+  disruption budgets and volume claims; create evictions in the core
+  namespace. See <a href="../hardening/#the-rebalancer-high-availability">Security &amp; Hardening</a>.</li>
+</ul>
+<p>Without HA nothing of it is installed.</p>
+<h3 id="power-off-failover-timing">Power-off failover timing<a class="headerlink" href="#power-off-failover-timing" title="Permanent link">&para;</a></h3>
+<p>A node that loses power is noticed and fenced in phases, bounded at
+<strong>5 minutes</strong> from the crash to its stateful pods running elsewhere (the
+drills measured 3 to 4.5 minutes):</p>
+<ol>
+<li><abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> marks the node NotReady (about 40 s after its last lease renewal;
+   each node renews every 5 s);</li>
+<li><code>nodeadm</code> opens a remediation once it has been NotReady for 30 s;</li>
+<li>Self Node Remediation's safe time, <code>T_fence</code> (150 s), passes: by then a
+   node that is still running has reset itself through its watchdog;</li>
+<li>the out-of-service taint goes on, its volumes detach and reattach on a
+   surviving replica, and the pods start there.</li>
+</ol>
+<p>Replicated services don't wait for this: their other replicas already
+serve, and their pods on the dead node are replaced after 30 s. <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr>'s
+replicas share their caches (Infinispan over JGroups, at <code>main</code> only,
+finding each other through the headless Service <code>keycloak-discovery</code>): a
+lost replica is dropped from that cluster in about 10 s (heartbeats every
+2 s, suspected after 8 s, verified for 2 s; ruling R36-22b), so for those
+seconds a sign-in that writes to a cache shared with it can wait or fail
+once.</p>
+<p><strong>The remediation back-off.</strong> A node is not remediated again within
+20 minutes of its last remediation's start, so a node that keeps failing
+and recovering is not reset over and over. The cost: a node that fails a
+second time inside the window isn't fenced, and its replicated pods (the
+Hub, domains, wg) wait for it to come back or for the back-off to end, up
+to 20 minutes. A node that simply stays down needs no second remediation:
+it stays fenced.</p>
+<h3 id="sign-in-through-a-node-loss">Sign-in through a node loss<a class="headerlink" href="#sign-in-through-a-node-loss" title="Permanent link">&para;</a></h3>
+<p>A lost node can take an <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> pod or the Postgres primary under <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> with
+it, and the user directory is then unavailable for seconds to about a
+minute. Nobody is signed out:</p>
+<ul>
+<li>a sign-in during the outage gets a <strong>503 page</strong>: "Sign-in is temporarily
+  unavailable: the user directory can't be reached. You are still signed in:
+  try again in a minute." The SSO cookie and the session are kept;</li>
+<li>a token refresh gets a retryable 503 ("The user directory is unavailable:
+  try again"), so a browser keeps working on its current tokens (up to 5
+  minutes after its last refresh) and refreshes normally afterwards;</li>
+<li>a person <strong>deleted in <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr></strong> is still refused and signed out, exactly as
+  without an outage: the outage never signs anyone in.</li>
+</ul>
+<p>After the directory comes back, a sign-in can still get the same "try
+again" page for up to <strong>10 seconds</strong> (<abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> waits that long before it
+tries a <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr> replica that answered the outage page again); nobody is
+signed out meanwhile.</p>
+<p><strong>A clean reboot</strong> (<code>systemctl reboot</code>, a kernel update) first stops the
+node's pods: every node's kubelet gets 90 s to shut down gracefully (60 s
+for ordinary pods, then 30 s for critical ones), so the Postgres primary
+hands over to a replica and the session store's master to another while
+the node is still there. A clean reboot can take up to 90 s longer for it.
+Core sets this up on every node (a kubelet drop-in, and systemd-logind's
+delay allowed to match:
+<a href="../../guides/integration-contracts/">contract §20</a>).</p>
+<p><strong>After the Postgres primary's node is lost without a clean shutdown</strong>
+(a power cut, a crash), <strong>for up to about a minute, a
+sign-in can fail</strong> with that page or one error (a sign-in callback error);
+<strong>trying again works.</strong> A <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr> connection to the <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> pod on a node
+that went away is closed 6 s after it last got no answer, so only the
+sign-in that hit it can fail; the next one reaches the other <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>. The details are in
+<a href="../../guides/integration-contracts/#the-user-directory-unavailable-new-ha">contract §8.1</a>
+and <a href="../hardening/#sessions-temporary-memberships-and-the-people-directory">Security &amp; Hardening</a>.</p>
+<p>In HA <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> also bounds its own connections to core services (1 s to
+connect, 5 s idle, 15 s for response headers; none for streams), and its
+sign-in checks (forwardAuth) go through entrypoints of the same <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> on
+127.0.0.1 only, so a request never hangs on a connection to a dead node.
+<abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> reaches <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr>, <abbr title="Per-request authorization middleware checking revocation, groups and path groups, then the sign-in template">group-gate</abbr>, <abbr title="Auth method where Traefik delegates authentication to oauth2-proxy and authorization to group-gate">forward-auth</abbr> and <abbr title="Auth method where Traefik delegates authentication to oauth2-proxy and authorization to group-gate">forward-auth</abbr>-ext by
+replica: a replica on a lost node fails to connect within 1 s, the request
+is retried on another one, and the replica that failed is left out for 10 s
+and then tried again (a replica whose name no longer resolves counts the same). So a lost node doesn't fail sign-ins for
+the ~40 s Kubernetes takes to notice it. With every replica of a sign-in
+check unreachable the request is refused (503), never let through.
+Core clients reach their own node's <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> first. This is HA only.</p>
+<h3 id="upgrade-notes">Upgrade notes<a class="headerlink" href="#upgrade-notes" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The sign-in gates' replica names (Task 36).</strong> <abbr title="Per-request authorization middleware checking revocation, groups and path groups, then the sign-in template">group-gate</abbr>'s StatefulSet
+  now names its headless Service <code>group-gate-pods</code>, and <abbr title="Auth method where Traefik delegates authentication to oauth2-proxy and authorization to group-gate">forward-auth</abbr> /
+  <abbr title="Auth method where Traefik delegates authentication to oauth2-proxy and authorization to group-gate">forward-auth</abbr>-ext become StatefulSets. Kubernetes can't change a
+  StatefulSet's <code>serviceName</code> in place, so before the first
+  <code>./portcullis up</code> (or <code>upgrade</code>) of an HA install made before this
+  change, delete <abbr title="Per-request authorization middleware checking revocation, groups and path groups, then the sign-in template">group-gate</abbr>'s StatefulSet and keep its pods and volumes:</li>
+</ul>
+<div class="highlight"><pre><span></span><code>kubectl -n portcullis delete statefulset group-gate --cascade=orphan
+</code></pre></div>
+<p><code>up</code> then makes it again and takes the running pods over. Fresh installs
+  and <code>ha enable</code> need nothing.</p>
+<ul>
+<li><strong>A new PostgreSQL major (core's CloudNativePG).</strong> A core update
+  whose <code>images.json</code> names a newer PostgreSQL major never upgrades the
+  Cluster by itself: the release keeps the running image (the chart
+  refuses any other major), and <code>./portcullis upgrade</code> asks to run
+  <a href="../cli/#db-upgrade"><code>./portcullis db upgrade</code></a> at its end. On an HA
+  cluster it takes <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr>'s <strong>database-upgrade hold</strong> first (no drain,
+  maintenance window, cordon, label change or node removal meanwhile; a
+  revocation is never held up, and none may be under way when it
+  starts), checks that every main server is Ready and the <abbr title="Independent deployments of a template with their own data, settings, and groups">instances</abbr>
+  stand where the chart places them with a server free for each
+  re-clone, and refuses with nothing changed otherwise. Sign-in and
+  directory changes are down while it runs (signing people out still
+  works); the archive moves to <code>portcullis-pg-&lt;id&gt;-pg&lt;new&gt;</code>. A failure
+  before CloudNativePG's Job completed is rolled back by setting the old
+  image back. The hold ends at the end, or on its own after 2 hours.</li>
+</ul>
+<h3 id="postgres-durability-the-trade-off">Postgres durability: the trade-off<a class="headerlink" href="#postgres-durability-the-trade-off" title="Permanent link">&para;</a></h3>
+<p>Postgres runs with one synchronous standby, <code>dataDurability: preferred</code>:</p>
+<ul>
+<li>while a standby streams, <strong>every commit waits for it</strong>: losing one node
+  loses nothing;</li>
+<li>with no standby left (one server lost and another rebooting, say), the
+  primary <strong>goes on alone</strong>: writes never stop for want of a standby. A
+  commit made then can be lost if the primary dies too before a standby
+  catches up. The HA page and <code>ha status</code> say <code>Degraded</code>, the doctor raises
+  <code>pg_not_synchronous</code> and Prometheus <code>PortcullisPostgresNotSynchronous</code>
+  for as long as that lasts.</li>
+</ul>
+<p>The alternative, <code>required</code>, stopped every write (<abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>'s, so sign-in too)
+in that state; availability was chosen over the last seconds of writes in a
+double failure.</p>
+<h2 id="dns-failover">DNS failover<a class="headerlink" href="#dns-failover" title="Permanent link">&para;</a></h2>
+<p>The <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr> keeps <strong>one A (and AAAA) record per healthy ingress node</strong>
+for the <abbr title="The primary Portcullis domain (PORTCULLIS_DOMAIN)">main domain</abbr> (<code>&lt;d&gt;</code> and <code>*.&lt;d&gt;</code>), and the domains service follows it
+for every <abbr title="An extra domain added in Hub Settings → Domains (the domains service manages its records and website certificate)">added domain</abbr>. Browsers try the next address when one fails, so a
+dead node usually costs a few seconds of retry; removing its address is the
+second step.</p>
+<ul>
+<li><strong>Healthy</strong> means: the node is Ready, its <abbr title="Reverse proxy terminating TLS and routing requests by hostname">Traefik</abbr> pod is Ready, and the
+  HTTPS probe to its public address isn't failed by a majority of the
+  probers at the other sites. A one-site cluster has no such probers: it
+  judges by readiness only (doctor <code>frontdoor_probes_internal_only</code>).</li>
+<li><strong>Hysteresis.</strong> An address goes after 3 failed rounds 10 s apart (about
+  30 s), comes back after 2 minutes of passing, and each name changes at
+  most once a minute.</li>
+<li><strong>Fail static.</strong> The last address of a name is never removed. If every
+  node looks unhealthy, nothing changes: the probers are more likely wrong
+  than every ingress node at once.</li>
+<li><strong>One writer.</strong> Only the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr> holding its Lease writes DNS, so a cut
+  off minority can't flip it.</li>
+</ul>
+<p><strong>The worst case</strong> is for clients whose resolver cached the dead address
+and that don't try another: detection plus the record's TTL. The <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr>
+uses a 60 s TTL, or the provider's minimum where it is longer:</p>
+<table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>TTL</th>
+<th>Worst case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Porkbun</td>
+<td>600 s (its minimum)</td>
+<td>~10 min</td>
+</tr>
+<tr>
+<td>Cloudflare, Route 53, DigitalOcean, Hetzner, Hetzner Cloud</td>
+<td>60 s</td>
+<td>~1 min</td>
+</tr>
+</tbody>
+</table>
+<p>The HA page shows each name's worst case ("worst case ~10 min for clients
+that hit the dead address first, on Porkbun"), and with several sites each
+site's ("if site edge fails: worst case ~1 min on Cloudflare").</p>
+<p><strong>When <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr>'s own node dies</strong>, the <abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr> has no node readiness to
+judge until <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> runs again on another node, and changes nothing in the
+meantime. The dead node's address then goes within 45 s of <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> being
+Ready again, at most about 150 s after the node went NotReady, instead of
+about 30 s. A second <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> replica is a follow-up.</p>
+<h2 id="the-vpn-after-a-failover">The VPN after a failover<a class="headerlink" href="#the-vpn-after-a-failover" title="Permanent link">&para;</a></h2>
+<p>The built-in VPN's endpoint is published on the ingress nodes, and any of
+them forwards to the <code>wg</code> pod. But WireGuard clients resolve the endpoint
+name once, when the tunnel comes up, and most never try another address:
+<strong>after an ingress node fails, devices that were using its address must
+reconnect</strong> (turn the tunnel off and on) to pick up a healthy one. A <code>wg</code>
+pod that moves because its node died is the same disruption. With
+<a href="../vpn/"><abbr title="An app reachable only through a Portcullis-wired VPN and still behind sign-in, never from the internet">VPN-only</abbr> access</a> for everything, this is the main failover cost
+people notice.</p>
+<h2 id="operations">Operations<a class="headerlink" href="#operations" title="Permanent link">&para;</a></h2>
+<h3 id="keep-three-servers">Keep three servers<a class="headerlink" href="#keep-three-servers" title="Permanent link">&para;</a></h3>
+<p><strong>Get back to three servers before any maintenance.</strong> With two servers,
+etcd has no fault tolerance: while either is down, a planned restart or
+reboot included, the API has no quorum, and the other server, which then
+reaches neither the API nor a peer, resets itself. With two servers
+everything keeps working as long as both stay up: sign-in, the apps, the
+Hub. But nothing may restart, and a lost server's replicas can't be
+re-made (no free server, <a href="#a-lost-server">below</a>). <code>./portcullis status</code>
+(with HA on) and <code>ha status</code> warn: "below 3 servers there is no fault
+tolerance: a restart or reboot of one server makes the other lose quorum,
+and it can fence itself (reset); add servers back to 3 before any
+maintenance (./portcullis node add)". Both count <strong>Ready</strong> servers: a dead
+or NotReady one adds no tolerance.</p>
+<p>A cooperative <strong>removal of a server is refused while 3 or fewer servers are
+healthy</strong> ("removing <id> would leave fewer than 3 servers"): add the new
+server first, then remove the old one. Agents can be removed at any time,
+within the pods' disruption budgets.</p>
+<h3 id="planned-reboots-and-maintenance">Planned reboots and maintenance<a class="headerlink" href="#planned-reboots-and-maintenance" title="Permanent link">&para;</a></h3>
+<p>A clean reboot stops the node's pods first (up to 90 s,
+<a href="#sign-in-through-a-node-loss">above</a>), but <code>nodeadm</code> still can't tell a
+planned reboot from a lost node. A node that stays
+NotReady for more than 30 s (<abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr> itself takes about 40 s to mark it, and a
+server's shutdown alone can take over a minute) gets a remediation, and Self
+Node Remediation <strong>fences it once more as it boots</strong>: one extra reset, so
+the reboot may take a second boot. Nothing is lost.</p>
+<p>Only a node in <strong>maintenance</strong> is excluded (<code>kubectl cordon</code> doesn't
+count). For a planned reboot:</p>
+<ol>
+<li><code>./portcullis ha maintenance &lt;node&gt; on</code> (or <strong>Maintenance on</strong> on the HA
+   page, with a fresh sign-in). The node is cordoned, the Postgres primary
+   moved off it, its pods drained under their disruption budgets, and its
+   <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> copies moved when every one of them has another storage node
+   to go to; with three replicas on three servers they can't, and the
+   volumes run on their other two copies while it is away.</li>
+<li>Reboot it. It isn't fenced while the window holds.</li>
+<li>Once <code>./portcullis ha status</code> shows it Ready again,
+   <code>./portcullis ha maintenance &lt;node&gt; off</code>.</li>
+</ol>
+<p>The window <strong>ends on its own 2 hours</strong> after it started (audited
+<code>ha.maintenance.expired</code>, and the node is uncordoned): a forgotten one
+can't keep fencing off. It is refused for a server when the servers left
+working would lose etcd's majority (the last server included), and with
+fewer than 3 left only with <code>--confirm</code> (one more failure meanwhile stops
+the cluster). <code>ha status</code> shows each node's window (<code>MAINTENANCE until …</code>).
+Reboot one node at a time.</p>
+<p>The node <code>nodeadm</code> runs on can be put in maintenance like any other:
+<code>nodeadm</code> finishes the window, the cordon, the switchover, the drain and the
+storage first, answers, and only then moves itself to another server; the
+command waits until the new <code>nodeadm</code> shows the window ("<abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> ran on
+<node>: it moved to another server, which shows the window"). If the
+command loses its answer (the Hub's own pod was on that node, or <code>nodeadm</code>
+moved), it asks again: running <code>on</code> or <code>off</code> twice is safe, and never
+leaves a node half in maintenance.</p>
+<h3 id="removing-a-node">Removing a node<a class="headerlink" href="#removing-a-node" title="Permanent link">&para;</a></h3>
+<p><strong>Settings → Servers → Remove…</strong> (typed id, fresh sign-in) or
+<code>./portcullis node remove &lt;id&gt;</code>: cordon, drain (disruption budgets
+respected; refused when a quorum or a replica count would drop below its
+minimum), <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr>'s replicas moved off, the etcd member removed (a
+server), the node object deleted, its certificate revoked, then <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr>
+uninstalled on it. A refusal uncordons the node. A removal interrupted by a
+Hub restart counts as a Stop: before the delete the node is uncordoned
+again; after it the uninstall finishes.</p>
+<h3 id="revoking-a-node">Revoking a node<a class="headerlink" href="#revoking-a-node" title="Permanent link">&para;</a></h3>
+<p><strong>Revoke…</strong> in the Hub or <code>./portcullis node revoke &lt;id&gt;</code> (typed id) is for
+a lost, stolen or compromised machine. It never drains. In order:</p>
+<ol>
+<li>the security steps, at once: its certificate revoked, its bootstrap
+   tokens deleted, the cluster's server token rotated;</li>
+<li>if the node holds the Postgres primary, a switchover to another <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr>
+   is asked for, bounded to <strong>60 s</strong> (after the credential revocation, so
+   revocation never waits on Postgres);</li>
+<li>if the node is live (Ready), <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> is asked to evict it — its
+   replicas moved elsewhere — and the revoke waits for its replicas and the
+   volumes attached there to leave, at most <strong>3 min</strong>, then goes on
+   whatever happened (recorded as "evict timed out"); the wait never goes
+   past the 10-minute mesh-cut deadline, which storage work never extends.
+   With three servers there's nowhere
+   to move a third copy, so this usually times out: the other two copies
+   are elsewhere already;</li>
+<li>the surviving servers restart one at a time on the new token, each only
+   while etcd has quorum;</li>
+<li><code>nodeadm</code> cuts the node off the mesh on every other node (no Hub needed:
+   the Hub may have run on that node), at the latest 10 minutes after the
+   revoke started;</li>
+<li>once it has seen the node cut off for 150 s in a row (NotReady, its
+   lease stale, no WireGuard peer or handshake for it anywhere), it puts the
+   node out of service, so its volumes detach and its pods start elsewhere;</li>
+<li>the node object and its etcd member removed, and, for a server, the
+   token rotated a second time.</li>
+</ol>
+<p>So <strong>a revoke takes about 2.5 minutes longer</strong> than its security steps.
+<code>node revoke</code> waits for the Hub at most 10 minutes (<code>NODE_REVOKE_WAIT</code>), then
+says what is pending and exits 1; <code>nodeadm</code> finishes on its own.</p>
+<ul>
+<li><strong>"waiting for <id> to be cut off"</strong>: the machine still answers. <strong>Power
+  it off (or cut its network)</strong>; <code>nodeadm</code> then sees the evidence and
+  finishes. There is deliberately no flag that skips this wait.</li>
+<li><strong>Parked</strong> ("revoked; waiting for quorum to remove its etcd member"):
+  etcd has no quorum. The security steps are done; the node object and the
+  etcd member go once quorum returns. A parked server can still read the
+  cluster's data through etcd until then.</li>
+<li><strong>A revoked node resets itself</strong> about a minute after its revoke: its <abbr title="A small single-binary Kubernetes distribution; Portcullis's supported Kubernetes target, installed by ./portcullis init (embedded etcd, one node or a multi-node cluster)">k3s</abbr>
+  credentials are refused, and its fencing agent, cut off from the API,
+  resets the machine. Nothing of the cluster runs there afterwards, and
+  nothing is uninstalled (the machine may be lost or hostile). <strong>Wipe it
+  (reinstall its OS) before it joins again</strong>, under a new id.</li>
+<li><strong>A node that was off during a revoke</strong> still has the revoked node as a
+  mesh peer when it comes back. At every start its <abbr title="portcullis-nodeagent: the host service on every cluster node (the mesh, probes, k3s install), reached over pcmesh with mTLS">nodeagent</abbr> fetches
+  <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr>'s <strong>signed cut list</strong> (the nodes <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> cut off the mesh) and
+  drops those peers at once, before the Hub sends it a new plan. It trusts
+  the list only when <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr>'s own certificate signed it, under the CA the
+  node pinned when it joined, and only a fresh one; it only ever removes
+  peers from it. Until a list it can check arrives (<abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> unreachable),
+  it changes nothing and asks again every minute.</li>
+<li><strong>In a 3-server cluster</strong> a dead server's revoke runs the survivors'
+  restarts with no quorum margin: it may fence one survivor once, and
+  recovers.</li>
+<li><strong>A compromised server</strong> also held etcd's peer certificates and the
+  cluster's CA keys on its disk. A revoke doesn't rotate those: run
+  <code>k3s certificate rotate-ca</code> by hand
+  (<a href="../hardening/#nodeadm-high-availability">Security &amp; Hardening</a>).</li>
+</ul>
+<h3 id="runbooks">Runbooks<a class="headerlink" href="#runbooks" title="Permanent link">&para;</a></h3>
+<h4 id="a-lost-server">A lost server<a class="headerlink" href="#a-lost-server" title="Permanent link">&para;</a></h4>
+<p>A server is gone for good (dead hardware, a lost VM):</p>
+<ol>
+<li><strong>Revoke it:</strong> <code>./portcullis node revoke &lt;id&gt;</code>. If it says "waiting for
+   <id> to be cut off", make sure the machine is off.</li>
+<li><strong>See what's stuck.</strong> <code>./portcullis status</code> warns for each replica whose
+   local volume was on that server: "<set>'s <pod> is stuck: its volume
+   <claim> is on <node>, a server that's gone (./portcullis ha
+   repair-replicas)". Vault's voters, the gates and Postgres <abbr title="Independent deployments of a template with their own data, settings, and groups">instances</abbr> keep
+   their data on local volumes, so they can't follow the server.</li>
+<li><strong>Run <code>./portcullis ha repair-replicas</code>.</strong> With only two servers left it
+   <strong>refuses</strong> the members that need a server of their own:
+   "vault/vault-1: no free server for it (every live, schedulable server
+   holds a member of vault): add a server first, then repair". It repairs
+   what it can, then ends with "refused: add a server first, then repair:
+   vault/vault-1 …" and <strong>exit status 3</strong>. That isn't an error (no
+   <code>ERROR:</code> line): nothing failed, a server is missing. Exit 1 is a real
+   failure ("a repair failed") or nothing allowed to repair, 2 a usage
+   error, 0 everything repaired.</li>
+<li><strong>Add a server</strong> (<code>./portcullis node add &lt;new-id&gt;</code>, a new id), or join the
+   wiped machine again under a new id. etcd is back to three members.</li>
+<li><strong>Run <code>./portcullis ha repair-replicas</code> again.</strong> It first lets the new
+   server's API server through the storage and database webhooks' network
+   policies (they name the servers' addresses; <code>./portcullis up</code> does the
+   same), so <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr> can rebuild the third copy of each volume there.
+   Then each stuck member is re-made on the new server and re-syncs from
+   the others; a Postgres <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> is replaced by CloudNativePG, one at a
+   time. With two servers (step 3) the Postgres <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> on the gone
+   server is refused like Vault's member: CloudNativePG keeps one <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr>
+   per server.</li>
+<li><code>./portcullis ha status</code> all green; <code>status</code> no longer lists stuck
+   replicas.</li>
+</ol>
+<h4 id="two-members-on-one-server">Two members on one server<a class="headerlink" href="#two-members-on-one-server" title="Permanent link">&para;</a></h4>
+<p><code>./portcullis status</code> and <code>./portcullis ha status</code> (under "Sharing a
+server:") warn when two members of one StatefulSet keep their local
+volumes on the same server: "vault's vault-0 and vault-1 keep their local
+volumes on one server, <node> (made before the free-server rule): losing
+<node> loses both copies, and its next reboot can leave one
+unschedulable". Today's <code>repair-replicas</code> never does this (it waits for a
+free server); a repair run by an older version, while fewer servers lived
+than members, could. This is <strong>detection only</strong>: nothing is moved or
+deleted for you, and a set that can't be read is said as such ("couldn't
+check whether two members of a StatefulSet share a server"), never as
+"none".</p>
+<p>To spread them again, once a server holds no member of that set, move one
+of the two members by hand the way <code>repair-replicas</code> would: for Vault,
+remove its raft peer first (<code>vault operator raft remove-peer &lt;pod&gt;</code>), then
+delete that member's claim and pod (<code>kubectl -n portcullis delete pvc
+&lt;claim&gt; --wait=false &amp;&amp; kubectl -n portcullis delete pod &lt;pod&gt;</code>); the
+StatefulSet makes it again on the free server and it re-syncs from the
+others. Do one member at a time, and only while the rest of the set is
+Ready.</p>
+<p>Vault's raft autopilot also drops a dead voter after 10 minutes, but never
+below three voters, so with three it acts only once a fourth exists;
+<code>repair-replicas</code> removes the gone member's peer itself.</p>
+<h4 id="postgres-degraded">Postgres degraded<a class="headerlink" href="#postgres-degraded" title="Permanent link">&para;</a></h4>
+<p>The guarantee says "Degraded: one more failure may lose the last writes"
+(<code>pg_not_synchronous</code>): Postgres has no synchronous standby, and writes
+continue on the primary alone.</p>
+<ol>
+<li><code>./portcullis ha status</code>: are all servers Ready? A standby on a rebooting
+   node comes back by itself within minutes.</li>
+<li><code>./portcullis status</code>: an <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> stuck on a gone server
+   (<code>postgres/portcullis-pg-&lt;n&gt;</code>) needs <code>./portcullis ha repair-replicas</code>,
+   which never touches the primary and needs the primary and one more
+   <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> ready. With no free server, add one first.
+   So does a replica <strong>crash-looping on a live server</strong> ("postgres's
+   portcullis-pg-<n> is crash-looping on <node>"; seen after two failovers
+   minutes apart, when the cut-off former primary kept writing to the WAL
+   archive and the replica's history no longer matches it): the repair
+   re-clones it from the primary through <abbr title="CloudNativePG: the Kubernetes operator that runs Portcullis's Postgres (one instance, or a primary with synchronous standbys in HA)">CNPG</abbr>, under the same rules.
+   It does so <strong>even with only the primary ready</strong> when the replica's own
+   last log shows a failed recovery as a standby: its <code>pg_controldata</code>
+   says "shut down in recovery" (or "in archive recovery"), so it holds no
+   writes of its own, and its startup process stopped with a PANIC or
+   FATAL such as "could not locate a valid checkpoint record". Its server
+   must be Ready. Seen after a switchover onto a server that was cut off a
+   minute later: the new primary's timeline history never reached the WAL
+   archive, the next failover reused the same timeline number, and the
+   cut-off <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr>, a standby again, couldn't start on the archive's
+   copy. If another <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> is also stuck on a gone server, both are
+   repaired in that one run (<abbr title="CloudNativePG: the Kubernetes operator that runs Portcullis's Postgres (one instance, or a primary with synchronous standbys in HA)">CNPG</abbr> adds an <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> only while every
+   <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> answers, so neither comes back alone). If that other <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr>
+   can't be repaired yet (no free server), the re-clone waits too: it is
+   refused and named ("re-cloned once … can be repaired too"), nothing of
+   it deleted. Add a server, then run the repair again.
+   A former primary that crash-loops (its log says "in production" or
+   "shut down") may hold the last writes: it is still repaired only with
+   the primary and one more <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> ready.</li>
+<li>If an <abbr title="An independent deployment of a template with its own data, settings, and groups">instance</abbr> runs but doesn't stream, look at the Cluster:
+   <code>kubectl -n cnpg-system get cluster portcullis-pg</code> (with the CLI's
+   context, <code>secrets/kube/kubeconfig</code>).</li>
+</ol>
+<h4 id="a-vault-member-pending">A Vault member Pending<a class="headerlink" href="#a-vault-member-pending" title="Permanent link">&para;</a></h4>
+<p><code>vault-&lt;n&gt;</code> stays Pending after a server was lost: its raft data is on that
+server's local volume. That's the lost-server case: revoke the server, add
+one, <code>./portcullis ha repair-replicas</code> (it removes the old raft peer first).
+Vault keeps working on its two other voters meanwhile.</p>
+<p>If instead <strong>no Vault voter is active</strong> (<code>ha status</code>: "no active Vault";
+alert <code>PortcullisVaultNoActive</code>): certificates can't be issued and new
+sign-in setups fail, while <abbr title="FIDO2 credential — a YubiKey or another security key, used for passwordless sign-in">passkey</abbr>, password and code sign-in go on. Wait
+3 minutes: each voter restarts itself when it can't reach an active node
+for 60 s, and one becomes active again. If none does, check the voters' logs
+(<code>kubectl -n portcullis logs vault-0</code>).</p>
+<h4 id="a-directory-outage">A directory outage<a class="headerlink" href="#a-directory-outage" title="Permanent link">&para;</a></h4>
+<p>People see "Sign-in is temporarily unavailable: the user directory can't be
+reached" (503): <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> or its Postgres is restarting or failing over. They
+stay signed in; trying again in a minute works. If it lasts:</p>
+<ol>
+<li><code>kubectl -n portcullis get pods -l portcullis.io/component=lldap</code> (or
+   <code>./portcullis status</code>): an <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> pod is Ready only while its database
+   answers.</li>
+<li><code>./portcullis ha status</code>: the Postgres primary and the guarantee.</li>
+<li><abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>'s log shows <code>ERROR … Authentication error for user
+   "portcullis-readiness-none"</code> every 5 s per pod. <strong>That is its readiness
+   probe, not an attack:</strong> the probe logs in as a user that never exists.
+   The name is reserved: an <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> administrator who creates a user called
+   <code>portcullis-readiness-none</code> with the probe's password would turn every
+   <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> pod unready, and anyone could sign in to <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> with it. Don't
+   create it: the Hub and enroll refuse the name, but <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>'s own UI
+   doesn't. If it exists, <code>./portcullis status</code> warns ("<abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr> has a user
+   named portcullis-readiness-none …") and the Hub's doctor raises
+   <code>lldap_readiness_user</code> (Problem, any Kubernetes install); delete the user
+   in <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>'s admin UI.</li>
+</ol>
+<h2 id="sites">Sites<a class="headerlink" href="#sites" title="Permanent link">&para;</a></h2>
+<p>Nodes may sit at several <strong>sites</strong> (a home and a cloud region, say), joined
+by the one mesh across NAT. This is the cross-site slice, and its scope is
+narrow:</p>
+<ul>
+<li><strong>What it does:</strong> the <strong><abbr title="The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate">front door</abbr> survives the loss of one site's
+  ingress.</strong> Each site's ingress nodes publish their own addresses, and when
+  a site goes dark its addresses leave DNS, so the public entry keeps
+  working from the other sites.</li>
+<li><strong>What it doesn't:</strong> sign-in and the data <strong>stay at <code>main</code></strong>. Postgres,
+  Vault, the Sentinels and the session store, the Hub, <abbr title="Light LDAP directory server storing users and groups">LLDAP</abbr>, <abbr title="Identity provider handling passkeys, YubiKey and browser certificates, and OIDC/SAML">Keycloak</abbr>, the
+  gates, enroll, <abbr title="Core service that checks every MCP request (token, population, tool policy, limits, confirmations) and forwards it as the person">mcp-gate</abbr>, wg, domains and <abbr title="The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes">Longhorn</abbr>'s disks are pinned to
+  <code>main</code>. If <code>main</code> is lost, sign-in is down; another site doesn't take
+  over. The primary site is always <code>main</code>.</li>
+<li><strong>Storage only at <code>main</code>.</strong> Storage can't be turned on for a node at
+  another site.</li>
+<li><strong>A reachable node per site.</strong> With two or more sites, every site needs
+  one node reachable on UDP 51830: a cloud node, or one forwarded UDP port
+  (<code>--public-endpoint</code>). Otherwise: "site <s> needs one node reachable on UDP
+  51830 first (a cloud node, or one forwarded port)". Its lowest-id
+  reachable node is the site's <strong>gateway</strong>: NATed nodes of two sites reach
+  each other through it. A new endpoint counts as reachable only once a node
+  at another site proves it with a handshake (within 2 minutes; the page
+  says "its endpoint isn't confirmed yet" until then). While a node joins,
+  only the endpoint given with <code>--public-endpoint</code>, or the one its enrolment
+  verified, counts (a public address it finds on its own counts once it has
+  joined). The <strong>first node of a new site without <code>--public-endpoint</code></strong>
+  (a cloud server behind 1:1 NAT, say: AWS, Lightsail) gets its address
+  <strong>checked at its enrolment</strong>: the address it connects from, on UDP 51830,
+  is sent a one-time challenge by a node at another site, which only the
+  joining machine can answer (with a key it sent inside the enrolment).
+  Answered, that address is its endpoint, as <code>--public-endpoint</code> would have
+  been. Not answered (the port isn't open to it, a NAT that maps ports, no
+  node at another site to check from), the join stops with: "site <s> has
+  no node reachable on UDP 51830: add its first node with --public-endpoint
+  <public ipv4>:<port> (a UDP port forwarded to it): <why>" — nothing is
+  released, and the code can be used again for 15 minutes once the port is
+  open. An endpoint is never trusted without the check. Endpoints are judged only while a node at
+  another site can judge them; with none, each keeps its last verdict.</li>
+<li><strong>A blocked direct path goes through a relay.</strong> When two nodes at
+  different sites that should talk directly see no handshake from each
+  other for over 3 minutes (a firewall or a NAT drops their path), while
+  both still reach a third, reachable node, the Hub plans that pair through
+  that node, in both directions. It tries the direct path again after 30
+  minutes; still blocked, it relays again for 60, 120, then up to 240
+  minutes at a time. The relay forwards only mesh traffic between enrolled
+  nodes, as a site's gateway does. The Hub's log says when a pair is
+  relayed and when it goes direct again.</li>
+<li><strong>Round trips.</strong> Measured over the mesh (the 95th percentile of 20
+  rounds): a server needs 100 ms or less to every server, an agent 250 ms or
+  less; 80 % of the limit warns (<code>mesh_rtt_high</code>). Too far, the node can't
+  join: "too far for one cluster: <n> ms (servers need 100 ms or less)".</li>
+<li><strong>The 2-site rule.</strong> With exactly two sites the servers stay at <code>main</code>:
+  the site holding 2 of the 3 voters is the only one that can survive on its
+  own. The HA page and the doctor say: "Only main can survive on its own:
+  add a tie-breaker at a third location (a small cloud VM or a Pi
+  elsewhere)." With three or more sites the Hub spreads the servers so that
+  no site holds a majority of them.</li>
+<li><strong>The worst case per site.</strong> The HA page shows "if site <s> fails: worst
+  case ~<m> min on <provider>" (<a href="#dns-failover">DNS failover</a> has the
+  per-provider figures).</li>
+<li><strong>Blind probers.</strong> A node probes the other sites' ingress nodes from the
+  outside. A prober whose own uplink is down fails every target, and its
+  own reference too: such a <strong>blind</strong> prober's round is thrown away, so a
+  site that lost its internet can't vote the other sites' nodes out of DNS.
+  An address is removed only when a majority of the probers at other sites
+  that can still see the internet fail it, and with two or more sites when
+  the failing probers span at least two sites; a tie keeps it.</li>
+</ul>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>One site for sign-in and data</strong> (<code>main</code>); other sites add front-door
+  failover only. No promotion at another site, no asynchronous replicas.</li>
+<li><strong>No 2-node HA</strong>, and two servers have no fault tolerance.</li>
+<li><strong>No <code>ha disable</code>:</strong> leaving HA is <code>backup</code> → <code>init</code> → <code>restore</code>.</li>
+<li><strong>No maintenance command</strong> yet: planned reboots get fenced once.</li>
+<li><strong>Apps' volumes are local</strong> to their node in this version: an app with
+  volumes waits for its node. Per-volume storage tiers for apps (replicated,
+  shared NFS), snapshots, the Docker migration paths, assisted recovery and
+  disaster-recovery sites are later phases.</li>
+<li><strong>Device enrolment</strong> runs as one copy (the HA page's known gap).</li>
+<li><strong>One <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> replica:</strong> DNS failover for the node <abbr title="Portcullis's cluster node service: enrols, labels, removes and revokes nodes; the only holder of the k3s server token">nodeadm</abbr> ran on is
+  slower (about 150 s).</li>
+<li><strong>A compromised server</strong> needs a manual <code>k3s certificate rotate-ca</code>.</li>
+<li><strong>Point-in-time recovery</strong> from the Postgres archive isn't built: restores
+  use the core backup.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.sections","navigation.expand","navigation.indexes","navigation.top","content.code.copy","content.tooltips","search.highlight"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
+      
+    
+  </body>
+</html>
