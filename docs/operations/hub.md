@@ -1620,7 +1620,10 @@ opens the section shown last (Sign-in at first).
       people's authenticator apps: they stop counting and work again when it
       is switched back on.
       Switching off a method an enabled template needs is refused and lists the
-      templates and their uses.
+      templates and their uses; so is switching off the method the
+      administrators sign in to the Hub with. Such a switch is greyed out
+      up front: hover it (or **why?** next to it) to see the reason. A
+      template in use is greyed out the same way, with what uses it.
     - **Templates**: the built-in Basic, Standard, Strong, YubiKey +
       certificate and Password + authenticator code (disabled at the start;
       it can be enabled once both its methods are on), and your own
