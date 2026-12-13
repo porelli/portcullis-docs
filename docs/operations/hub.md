@@ -1868,13 +1868,15 @@ Users & Groups). The rules behind it are in
   60000–60999, and not 10001 or 10002 (the Hub's and enroll's). Anything
   else mounted with that gid becomes reachable by the folder's apps, and the
   Hub says so.
-- **Used by**: every app instance with a path setting, and every record with a folder field (shown as "Samba › Shared folders › Family"; new records are added from the app's settings). Tick the ones that
-  use this folder and optionally give a **subfolder** (`movies`, created by
-  the apply when missing). An app whose template doesn't declare how it
-  uses folders is mounted **read-only unless you tick "allow writing"**.
+- **Used by** (editing a folder only, read only): the app settings on this
+  folder, each with its subfolder and access ("read-only" or "read/write"),
+  and a link to that app's Settings. A new folder has no uses yet.
 
-Saving the definition changes nothing on disk or in any app. If the **Used
-by** ticks changed, Save opens the assignment preview below.
+Saving the definition changes nothing on disk or in any app. **Apps choose
+a folder in their own Settings**: a folder setting's picker offers the shared
+folders, and choosing one opens the assignment preview below. A record with
+a folder field (a Samba share, a Jellyfin library) is added and given its
+folder in the app's Settings too.
 
 The folder table shows each folder's path, gid, the apps using it
 (read-only or read/write), its last check and last operation, with
@@ -1885,8 +1887,9 @@ refused while any app uses the folder, and never touches the files.
 
 ### Assigning apps (preview and apply)
 
-Assigning, changing or removing apps is one operation with a preview. The
-preview changes nothing; it says, for example:
+Assigning, changing or removing apps is one operation with a preview,
+started from an app's Settings (below). The preview changes nothing; it
+says, for example:
 
 > gid 60001 is allocated for this folder (shown as *Family photos*). 12,410
 > files and 312 folders change group 1000 → 60001; group 1000 keeps
@@ -1933,10 +1936,13 @@ applied". The preview estimates the downtime from the number of entries
 path** or **Shared folder: <name>**. Choosing a folder, or going back to a
 custom path, opens the same preview: it never goes through the panel's
 **Save**. A setting on a shared folder shows the folder and its host path,
-with **Change subfolder…**.
+with **Change subfolder…**. In the preview, give an optional **subfolder**
+(`movies`, created by the apply when missing). An app whose template doesn't
+declare how it uses folders is mounted **read-only unless you tick "allow
+writing"** there.
 
 **Moving a setting to another folder takes two steps:** remove it from the
-first folder (pick **Custom path**, or untick it there), then assign it to
+first folder (pick **Custom path** in the app's settings), then assign it to
 the second. The Hub refuses a setting that is still on another folder
 ("unassign it from <name> first").
 
