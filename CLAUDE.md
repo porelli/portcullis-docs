@@ -121,5 +121,6 @@ Push to `main` (or the daily schedule, which picks up template changes) → GitH
 | `docs/guides/integration-contracts.md` | Single source of truth for the interfaces between the five repos (core, Hub, templates, docs, portcullis-keycloak) |
 | `.github/workflows/deploy.yml` | GitHub Pages deployment (`main` only) |
 | `.github/workflows/checks.yml` | The same checks on pull requests and branch pushes, no deploy |
+| `.github/workflows/dependabot-automerge.yml` | Dependabot auto-merge after `checks.yml` passes, then dispatches `deploy.yml`; logic in `.github/automerge/automerge.sh`, a byte copy of core's (identical in core, Hub, templates, portcullis-keycloak and here — keep in sync), tested by `.github/automerge/test.sh` (CI step "Auto-merge tests"). Rules: docs/operations/testing.md "Auto-merge" |
 | `requirements.txt` | Pinned build deps (zensical, ghp-import, PyYAML); CI's pip cache keys on it, Dependabot bumps it |
 

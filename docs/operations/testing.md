@@ -1885,11 +1885,12 @@ Dependabot. They are still checked by the pin-enforcement step.
 
 #### Auto-merge
 
-Core, the Hub, the templates and portcullis-keycloak share one auto-merge
-workflow, `.github/workflows/dependabot-automerge.yml`. Its logic lives in
-`.github/automerge/automerge.sh`, which is identical in all four repos and
-tested by `.github/automerge/test.sh`. The workflow runs after the required
-workflows finish on a Dependabot PR and never checks out PR code:
+Core, the Hub, the templates, portcullis-keycloak and this docs site share one
+auto-merge workflow, `.github/workflows/dependabot-automerge.yml`. Its logic
+lives in `.github/automerge/automerge.sh`, which is identical in all five repos
+and tested by `.github/automerge/test.sh`. The docs site's required workflow is
+`checks.yml`, and after a merge it starts `deploy.yml`. The workflow runs after
+the required workflows finish on a Dependabot PR and never checks out PR code:
 
 - **Patch, minor and digest-only** updates are squash-merged once every
   required workflow passed on the PR's head commit. The PR must be
@@ -1898,6 +1899,14 @@ workflows finish on a Dependabot PR and never checks out PR code:
   open.
 - **Pre-releases** are closed.
 - **Red CI** opens an `update-failed` issue.
+
+**An `update-failed` issue closes once its PR is no longer open, whoever
+merged it.** The workflow closes the issue itself when its own merge
+succeeds. Its `sweep` job also runs on every push to main and once a day. It
+reads each open `update-failed` issue the workflow opened and the PR named on
+its `PR: #<n>` line. A merged PR closes the issue as completed. A PR closed
+without merging, to skip that version, closes it as not planned. An open or
+unreadable PR leaves the issue open.
 
 **A merge that fails although CI passed gets at most one re-attempt.** Only
 GitHub's "Base branch was modified" error is re-attempted. It happens when
