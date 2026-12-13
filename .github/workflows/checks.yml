@@ -49,6 +49,10 @@ jobs:
       - name: svgsafe copy matches the templates repo
         run: python scripts/check-svgsafe-copy.py portcullis-templates
 
+      # The Dependabot auto-merge logic (a byte copy of core's; fake gh, no network).
+      - name: Auto-merge tests
+        run: bash .github/automerge/test.sh
+
       - name: Generator tests
         run: python -m unittest discover -s scripts -p 'test_*.py'
 
