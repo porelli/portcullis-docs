@@ -1834,6 +1834,19 @@ Core CI caches what it safely can. Caches are written only on pushes to `main`.
 
 The revocation check waits up to 180s, because Vault rebuilds delta CRLs at most once a minute.
 
+### Re-running jobs that hit the runner's port 443 fault
+
+Since 2026-12-09, some GitHub-hosted VMs (seen in westus2, on both 24.04 and 26.04, x64 and arm) start GitHub's egress proxy `/opt/hca/outbound-proxy` on `127.0.0.2:443` at boot ([actions/runner-images#15496](https://github.com/actions/runner-images/issues/15496)). Linux refuses a wildcard bind of a port that a specific address already listens on, so publishing Traefik's `443:443` fails with "failed to bind host port … 0.0.0.0:443 … address already in use". It hits about 1 job in 35–40. Port 80 is not affected.
+
+- **Diagnostics:** every job's failure logs print what listens on :80 / :443 (`sudo ss -ltnpH`). `./portcullis` itself names the holder when the engine refuses a host port.
+- **Automatic re-run:** `.github/workflows/ci-flake-rerun.yml` (workflow_run of CI; logic in `.github/ci/flake-rerun.sh`, tested by `tests/test_flake_rerun.sh`) re-runs a failed run's failed jobs once.
+    - It does this only on the run's first attempt, and only when every failed job's log has both the 0.0.0.0:443 refusal and the `ss` line naming `outbound-proxy` on 127.0.0.2:443. Any other failure means nothing is re-run.
+    - It checks out only main's script, reads logs as data, and its one permission is `actions: write`.
+    - A Dependabot PR caught by it gets an `update-failed` issue from the first attempt. The issue is closed when the re-run passes and the PR merges.
+- **By hand:** `gh workflow run ci-flake-rerun.yml -f run_id=<id>` prints the decision. Add `-f dry_run=false` to re-run.
+
+The workflow goes once GitHub fixes the runners.
+
 ### Releases (`release.yml`)
 
 Runs on `v*` tags:
