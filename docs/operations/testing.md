@@ -1842,7 +1842,7 @@ Since 2026-12-09, some GitHub-hosted VMs (seen in westus2, on both 24.04 and 26.
 - **Automatic re-run:** `.github/workflows/ci-flake-rerun.yml` (workflow_run of CI; logic in `.github/ci/flake-rerun.sh`, tested by `tests/test_flake_rerun.sh`) re-runs a failed run's failed jobs once.
     - It does this only on the run's first attempt, and only when every failed job's log has both the 0.0.0.0:443 refusal and the `ss` line naming `outbound-proxy` on 127.0.0.2:443. Any other failure means nothing is re-run.
     - It checks out only main's script, reads logs as data, and its one permission is `actions: write`.
-    - A Dependabot PR caught by it gets an `update-failed` issue from the first attempt. The issue is closed when the re-run passes and the PR merges.
+    - On a Dependabot PR the auto-merge workflow would re-run a red first attempt as well. It waits 120 seconds first (`RERUN_DELAY`) and leaves alone a run that this workflow already re-ran, so a run is never re-run twice for one failure. No `update-failed` issue is opened for the first attempt.
 - **By hand:** `gh workflow run ci-flake-rerun.yml -f run_id=<id>` prints the decision. Add `-f dry_run=false` to re-run.
 
 The workflow goes once GitHub fixes the runners.
@@ -1868,7 +1868,8 @@ one entry covering all of its directories, with one group for its patch and
 minor updates. A week brings one PR per ecosystem. Majors arrive as their own
 PRs, so a major never holds the auto-mergeable updates back. Core covers:
 
-- the compose images (Postgres majors are ignored: they need a data upgrade)
+- the compose images (Postgres and Valkey majors are proposed but held for a
+  human: they need the guided data upgrade)
 - every Go service's Dockerfile, plus nodeadm's, the SNR patch's,
   mail-fake's and group-gate's, in one PR, so the golang builder moves
   everywhere at once
@@ -1876,9 +1877,15 @@ PRs, so a major never holds the auto-mergeable updates back. Core covers:
 - the GitHub Actions
 - the group-gate and e2e Python requirements
 
-The templates repo groups the same way: every template's images in one
-docker-compose entry, and the validator and sign-in e2e Python requirements
-in one pip entry.
+The templates repo doesn't group its images: each dependency of each
+template gets its own PR, so one broken app never holds the other templates'
+updates back. Only the multi-image apps move in lockstep, each in its own
+group (netbird's management and signal, Immich's server and machine
+learning, Guacamole's client and guacd, Headscale and Headplane). The
+validator and sign-in e2e Python requirements share one pip entry. Playwright
+is held below 1.65: from 1.65 on, Chromium cancels Home Assistant's
+websocket handshake on hosts of the `default` TLS tier, so its sign-in e2e
+fails.
 
 Image constants in the CLI and inline images in workflows are not covered by
 Dependabot. They are still checked by the pin-enforcement step.
@@ -1892,17 +1899,45 @@ and tested by `.github/automerge/test.sh`. The docs site's required workflow is
 `checks.yml`, and after a merge it starts `deploy.yml`. The workflow runs after
 the required workflows finish on a Dependabot PR and never checks out PR code:
 
-- **Patch, minor and digest-only** updates are squash-merged once every
-  required workflow passed on the PR's head commit. The PR must be
-  Dependabot's own single, GitHub-signed commit.
-- **Majors** (or updates of unknown type) get the `major-update` label and stay
-  open.
+- **Patch, minor, digest-only and major** updates are squash-merged once
+  every required workflow passed on the PR's head commit. The PR must be
+  Dependabot's own single, GitHub-signed commit. Majors merge because every
+  repo sets `AUTOMERGE_MAJORS: "true"`.
+- **Held updates** get the `major-update` label and stay open for a human:
+    - updates whose type can't be derived from the tags. A tag with a
+      letters-only prefix, such as fireflyiii's `version-6.7.17`, still counts
+      as a version;
+    - majors of the dependencies in the workflow's `MANUAL_MAJOR_DEPS`: core's
+      database engines (`postgres`, `valkey/valkey`), whose majors need the
+      guided `./portcullis db upgrade`, and the templates' AdGuard Home and
+      Elasticsearch;
+    - minors of those in `MANUAL_MINOR_DEPS` (the templates' AdGuard Home).
+- **Template database majors** without their `databases:` entry stay red
+  through db-major-guard, so they are never merged as they are.
 - **Pre-releases** are closed.
-- **Red CI** opens an `update-failed` issue.
+- **Red CI on a run's first attempt** re-runs that run's failed jobs once
+  (the `rerun` job, `actions: write`), and no issue is opened yet. A run
+  that someone already re-ran, such as core's port-443 re-run, is left alone.
+- **Red CI again** opens an `update-failed` issue.
+- **A fix on main re-tests the PR (templates only, `RETEST_ON_MAIN`).** A red
+  run whose latest attempt started before main's head commit is re-run whole.
+  Test Apps' `gate` job then checks out the PR merged into today's main
+  instead of the first attempt's merge commit. A full re-run keeps
+  `github.sha`, so without this the re-run would test the old code. The PR's
+  head must be unchanged, or the gate fails. This happens once per main
+  commit, at most 6 attempts in all (`RETEST_MAX_ATTEMPTS`). The other repos'
+  required workflows check out `github.sha`, so they only get the
+  first-attempt re-run.
+
+**Every open Dependabot PR is re-decided on every push to main and every 3
+hours.** The `redecide` job dispatches the workflow once per open PR, with
+`pr=<n>` and `dry_run=false`. This merges a green PR whose `workflow_run`
+event was missed, for example a re-run started with `GITHUB_TOKEN`. It also
+re-runs red PRs after main moved, where the repo supports that.
 
 **An `update-failed` issue closes once its PR is no longer open, whoever
 merged it.** The workflow closes the issue itself when its own merge
-succeeds. Its `sweep` job also runs on every push to main and once a day. It
+succeeds. Its `sweep` job also runs on every push to main and every 3 hours. It
 reads each open `update-failed` issue the workflow opened and the PR named on
 its `PR: #<n>` line. A merged PR closes the issue as completed. A PR closed
 without merging, to skip that version, closes it as not planned. An open or
