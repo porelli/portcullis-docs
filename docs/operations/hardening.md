@@ -1584,6 +1584,13 @@ and your router or host firewall.
   `path_groups` matching therefore normalises the path itself and denies
   encoded slashes and NULs that survive one decode. `path_groups` checks also
   deny a `#` in the URI or an encoded one in the path.
+  For backends that decode more than once, group-gate also checks a fully
+  decoded form (up to four rounds of decoding). It denies a path that is still
+  percent-encoded after those rounds, and a `#`, `?` or DEL (0x7F) that appears
+  only through the repeated decoding (such a backend would read `/admin%253f`
+  as `/admin`). A `?` already in the once-decoded path (a file name with `%3F`)
+  and the normal query string are not affected. The same denials apply to the
+  Sign-in paths and the public guard.
 
 ### Attribute headers
 
