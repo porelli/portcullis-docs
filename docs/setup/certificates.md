@@ -439,11 +439,17 @@ certificate still succeeds. Revocation is enforced in three places:
       last CRL that list accepted (CRL Number, else thisUpdate). Any other
       CRL is treated like an unreachable Vault: the last good copy stays,
       and the log names the reason (`CRL fetch from … failed (CrlRefused:
-      …)`). The order is kept in memory, so a restart of group-gate starts
-      afresh. Each CA's certificates count only while that CA has a full
+      …)`). A redirect is refused too, so on Kubernetes with HA a Vault
+      standby's `307` during a leader change is a failed fetch: the last good
+      copy stays. A rolled-back list is refused, also across restarts:
+      group-gate keeps each list's order in `/data/crl-order.json` on its
+      data volume. A restore starts fresh: `./portcullis restore` deletes
+      that file, because the restored Vault numbers its CRLs from the
+      snapshot again. Each CA's certificates count only while that CA has a full
       and a delta CRL of its own accepted, neither more than an hour past
       its nextUpdate. A missing, unreadable or stale list stops only its
-      own CA's certificates, and group-gate logs a start-up WARNING for a CA
+      own CA's certificates (safe: each CA's revocations appear only on its
+      own lists), and group-gate logs a start-up WARNING for a CA
       without lists. Until `pki setup` has written the two CA files, every
       CRL is refused and no certificate counts.
 2. **Keycloak certificate login**: each certificate step checks its own CA's
