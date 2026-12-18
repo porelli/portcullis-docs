@@ -420,11 +420,11 @@ Matching:
   control characters, the request is denied outright. Different backends read
   such paths differently. The fully decoded form (up to four decodes) is denied
   too when it is still percent-encoded, or when the repeated decoding produces a
-  `#`, `?` or DEL (`/admin%253f`), which a backend decoding twice could read as
-  the end of the path.
+  `#`, `?`, DEL or invalid UTF-8 (`/admin%253f`), which a backend decoding
+  twice could read as the end of the path.
 - **Deny-biased variants.** A rule applies if it matches **any** of: the
   primary form, the fully decoded form, `\` read as `/`, `;` path parameters
-  stripped. Each is compared both case-sensitively and case-insensitively. So
+  stripped, each of these cut at its first `?` or `#` (`/admin%3Fx`). Each is compared both case-sensitively and case-insensitively. So
   `/%61dmin`, `//admin`, `/x/../admin` and `/ADMIN` all hit the `/admin` rule
   (CI's browser test checks exactly these).
 - **Segment-boundary prefixes.** `/admin` matches `/admin` and `/admin/x`, but
