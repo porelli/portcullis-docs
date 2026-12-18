@@ -2509,7 +2509,7 @@ not measured). The same data is in the Portcullis MCP as `usage_overview`
 | **Memory** | the server's RAM | the same |
 | **Disk IO** | the server's whole-disk reads and writes | each app, core, **Other disk IO on the host** |
 | **Network** | the apps' own measured traffic | each app and core: there is no host-wide network figure, so there is no "other" or "free" slice |
-| **Storage**, one per disk | that disk's size | each app, Portcullis core, **Shared between apps** (volumes and binds several apps use, counted once), **Shared folders**, **Shared images**, **Other used**, **Free** |
+| **Storage**, one per disk | that disk's size | each app, Portcullis core, **App backups**, **Shared between apps** (volumes and binds several apps use, counted once), **Shared folders**, **App images**, **Core images**, **Other containers' images**, **Unused images**, **Other used**, **Free** (see [What the storage slices hold](#what-the-storage-slices-hold)) |
 
 - The seven largest apps get their own slice; the rest fold into
   **N more apps**. Shares are rounded so a column sums to 100 %; a small
@@ -2544,6 +2544,48 @@ its path:
 
 A disk that holds more than one kind is titled by the first in this order.
 Images and writable layers always count on the engine's data disk.
+
+#### What the storage slices hold
+
+Each storage slice counts only what is on that disk, and nothing twice. The
+legend says under each name what the slice holds.
+
+| Slice | What it is |
+|-------|------------|
+| an app | the app's own volumes, host paths and containers' writable layers |
+| **Portcullis core** | core's volumes (on the primary), less the app backups inside the Hub's data volume |
+| **App backups** | the Hub's backups of app instances (in its data directory), on the disk they are on |
+| **Shared between apps** | volumes and host paths several apps use, once each |
+| **Shared folders** | the [shared folders](#shared-folders) on this disk |
+| **App images** | the images the apps' containers use, each once |
+| **Core images** | images only Portcullis core's containers (and the Hub's helpers) use |
+| **Other containers' images** | images used only by containers Portcullis doesn't list: other projects on the same engine, leftovers |
+| **Unused images** | images no container uses, running or stopped: old versions left behind by updates, apps turned off or removed, images without a tag |
+| **Other used** | the rest of the disk's used space |
+| **Free** | the disk's free space |
+
+The image rows come from the engine's image list, read once per storage
+measurement (every 24 h, or **Measure now**). Images share layers, so
+**Core images**, **Other containers' images** and **Unused images** count
+each image's own layers only: a lower bound, with the upper bound ("up to …",
+the images' sizes added up) in the legend. Under rootless Podman the engine
+gives no shared sizes, so the sizes are added up and the legend says layers
+may be counted more than once. Workers and Kubernetes list no images: the
+row reads "not measured on workers yet" or "not measured on Kubernetes".
+
+**Other used** is what the Hub can't measure within its limits (it never
+uses the engine's `system df`, build or host-wide APIs): the operating
+system and files outside Portcullis, container logs, the writable layers of
+containers Portcullis doesn't list, the engine's build cache, and core's own
+backups in `<core checkout>/backups` (the Hub can't see inside that
+directory; the legend names it on the disk the checkout is on).
+
+**Freeing space.** The Hub deletes none of these. The engine data disk's
+card names the commands to run on the host: `docker image prune -a` (unused
+images; an app you turn on again pulls its images back) and
+`docker builder prune` (the build cache), or `podman image prune -a` under
+Podman. Old app backups can be deleted under [Backups](#backups); core's own are
+described in [Backups](backups.md).
 
 **Host figures** come from the Hub's own `/proc` (CPU ticks, `MemTotal` and
 `MemAvailable`, whole-disk sector counters), and on a worker from its agent's;

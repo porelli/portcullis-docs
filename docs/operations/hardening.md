@@ -242,7 +242,8 @@ primary reaches a worker's engine only through the agent's API.
 **Usage reads stay inside these sections.** The Hub's [Usage](hub.md#usage)
 page reads container stats (`/containers/{id}/stats?stream=false&one-shot=true`)
 and writable-layer sizes (`/containers/{id}/json?size=true`) through
-`CONTAINERS`, image sizes through `IMAGES` and the host's CPUs and memory
+`CONTAINERS`, image sizes and the image list with shared sizes
+(`/images/json?shared-size=1`) through `IMAGES` and the host's CPUs and memory
 through `INFO`. `SYSTEM` (`/system/df`) and `ALLOW_TOP` (`/containers/{id}/top`)
 stay off, and so does Podman's `/libpod/containers/stats`; CI asserts all three
 still answer `403`. Storage is measured by the fixer's read-only `usage` mode
