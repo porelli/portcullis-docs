@@ -431,7 +431,16 @@ certificate still succeeds. Revocation is enforced in three places:
       API or UI reach the delta CRL within about 2 minutes (Vault's periodic
       rebuild runs once a minute) and are denied at group-gate's next
       refresh. If Vault is unreachable, the last good copy of each CRL is
-      kept and the serial list still applies.
+      kept and the serial list still applies. A fetched CRL counts only if
+      it came without a redirect, its CA's file (`certs/yubikey-ca.crt` or
+      `certs/browser-ca.crt`) names its issuer and verifies its signature,
+      it is the expected kind (full or delta), and it isn't older than the
+      last CRL that list accepted (CRL Number, else thisUpdate). Any other
+      CRL is treated like an unreachable Vault: the last good copy stays,
+      and the log names the reason (`CRL fetch from … failed (CrlRefused:
+      …)`). The order is kept in memory, so a restart of group-gate starts
+      afresh. Until `pki setup` has written the two CA files, every CRL is
+      refused and no certificate counts.
 2. **Keycloak certificate login**: each certificate step checks its own CA's
    CRLs (above). It fails closed when the CRL is unavailable or stale.
 3. **Certificate binding**: sessions on templates that need a certificate
