@@ -10,7 +10,7 @@ membership of `lldap_admin`.
 
 ## Navigation
 
-The Hub has seven tabs under the shared navigation (Portal · Hub · People ·
+The Hub has eight tabs under the shared navigation (Portal · Hub · People ·
 Sign-in, with "Signed in as &lt;your username&gt;" and **Sign out** on the right;
 see [Signing out](#signing-out)), in this order:
 
@@ -19,6 +19,8 @@ see [Signing out](#signing-out)), in this order:
 - **Updates**: [every app's pending update, the maintenance window and
   Update all minors](#updates), with badges for the pending minor and
   major updates
+- **Backups**: [the core backup, the scheduled instance backups and every
+  instance archive](#backups-tab), with restore and delete
 - **Doctor**: [system health checks and fixes](#doctor)
 - **Usage**: [CPU, memory, network, disk IO and storage per app, per
   container and per server](#usage), with the [Share](#share) donuts
@@ -40,6 +42,7 @@ opens it directly:
 | `#apps/<id>[/<tab>[/<option>]]` | an [instance page](#instance-page) at a tab (`settings/<option>` scrolls to that option) |
 | `#marketplace`, `#marketplace?filter=<category>`, `#marketplace/<template>` | the Marketplace, at a category chip (`?filter=mail`: mail servers), or with a template's detail drawer open |
 | `#updates`, `#doctor`, `#audit` | those tabs |
+| `#backups`, `#backups?instance=<id>`, `#backups/core` | the [Backups tab](#backups-tab): every archive, the archives filtered to one instance, or scrolled to the core backup card |
 | `#usage[/<view>]` | Usage: `apps` (the default), `containers`, `storage` or `share` |
 | `#access[/ssh[/<section>]]`, `#access/vpn`, `#access/signins[?user=<name>]` | Access at SSH access (`hosts`, `hostgroups`, `grants`, `access`, `certs`), VPN devices, or a person's sign-in history |
 | `#settings[/<section>]` | Settings at `signin`, `network`, `storage`, `mail`, `ai`, `servers`, `ssh` or `sources` |
@@ -83,7 +86,6 @@ The **Apps** page lists every installed app (an app with at least one instance: 
 
 - **Drift / missing-groups / LLDAP-sweep banners** at the top (see [Drift detection](#drift-detection), [Missing groups](#missing-groups))
 - **"Installed apps"** heading with:
-    - **All backups** — list of every instance's backups across all apps
     - **+ Add app** — opens the [Marketplace](#marketplace) (`#marketplace`)
 - One **app block** per installed app, containing:
     - App icon, name, and "N instances" count
@@ -530,7 +532,7 @@ The **Backups** tab shows:
 - **Back up now** button
 - **Restore here** (same-instance restore) for each backup
 - **Restore as new** (restore into a new instance id, with an optional label)
-- **All backups** button (shows backups across all instances)
+- **All backups** link (the [Backups tab](#backups-tab) filtered to this instance, `#backups?instance=<id>`)
 
 See [Instance backups](#instance-backups) and [Restoring an instance](#restoring-an-instance).
 
@@ -1584,7 +1586,7 @@ The operation is audited as `instance.delete`. If any step fails after the
 backup, the instance stays in `state: deleting` and the error is shown; a retry
 continues from where it left off (it does not take another backup).
 
-The automatic backup is listed in the **All backups** list (Apps → All backups) with a
+The automatic backup is listed on the [Backups tab](#backups-tab) with a
 `reason: delete` label. The Hub shows the backup path and warnings (e.g., if
 some groups were kept because they're shared, or if no IdP is configured so
 client deletion was skipped).
@@ -2218,6 +2220,65 @@ from the page; it is never shown again and Portcullis doesn't keep it
 to sign in to Portcullis. Revoking one, or leaving `mail_users`, stops it
 within 8 seconds, open sessions included. While an administrator is signed
 in as the person, the section is read-only.
+
+## Backups { #backups-tab }
+
+The **Backups** tab answers "is my data safe, and where are the copies?" in
+one place. It shows only what the Hub can see and says plainly what it
+can't. It has three sections; each loads on its own, so one that fails
+never blanks the others.
+
+**Core backups** (`#backups/core`): the [core backup](backups.md)
+(`./portcullis backup`, restic with `--offsite`) as far as core records it:
+
+- **Last local backup**: when, how long ago (a backup older than 26 hours is
+  marked), its size and how long it took, or "never recorded";
+- **Last offsite backup (restic)**: the same, or "never recorded";
+- **Offsite**: configured, not configured (the backups stay on this
+  server), or "not reported by this core";
+- **Next core backup**: the backup timer's next run, "no backup timer is
+  scheduled", "overdue" (the time passed and core hasn't reported since), or
+  "not reported by this core".
+
+The Hub reads core's textfile metrics (`monitoring/textfile/backup_*.prom`,
+see [Monitoring](monitoring.md#what-is-scraped)); it never sees the backups
+themselves, the restic repository or its retention, `secrets/` or a backup
+that failed. A failed run writes no record, so an old "last success" is the
+only sign of a failure. A record the Hub can't read shows "can't be read:
+&lt;why&gt;", never "never recorded". On Kubernetes only the offsite time
+exists ("not recorded on Kubernetes" for the local one) and whether a
+[backup destination](backups.md) is set.
+
+**Scheduled instance backups**: one row per server (the primary and every
+worker) with its schedule (off, daily at an hour, weekly on a day at an
+hour, in the Hub's time zone), the next slot and its instance count.
+**Change…** opens [Settings → Servers](#servers), where schedules are
+edited. A server that isn't ready says so (its slot is skipped). When the
+Doctor has `server_no_recent_backup` findings, a line links to it.
+
+**Instance archives**: every archive under the Hub's backups directory,
+deleted instances' included, newest first:
+
+- **Filters**: an instance picker (deleted ones marked), reason chips
+  (`manual`, `scheduled`, `update`, `db_upgrade`, `delete`, `restore`,
+  `move`, `core`) and **deleted instances only**; above the table, the
+  number of archives, their size and the number of instances.
+  `#backups?instance=<id>` opens the list filtered to one instance (the
+  instance page's **All backups** link).
+- **In core backup**: `offsite` when the archive is older than the start of
+  the last offsite run (and of the local copy that run uploaded), `local`
+  when it is older than the start of the last local run, else `not yet`
+  (`unknown` while the core records can't be read). It means "at least
+  once": core and restic retention may have pruned it since. On Kubernetes,
+  where no duration is recorded, a run is taken to have started up to 2 hours
+  before it ended.
+- **Back up an instance**: pick a running instance and **Back up now** (the
+  [progress panel](#progress-and-stop) shows it).
+- On each row, the same actions as on an instance's Backups tab: **Restore
+  here** (only while the instance exists), **Restore as new…** and
+  **Delete…** (type the archive name; see
+  [Deleting a backup](backups.md)). A row whose instance has a backup,
+  restore or delete running shows it with **Show progress**.
 
 ## Doctor
 

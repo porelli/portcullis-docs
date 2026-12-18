@@ -833,7 +833,9 @@ both the compose file and the SELinux overlay. What changes:
   subdirectories app instances mount). Nothing labels the checkout itself,
   `secrets/`, `backups/` or `.env` (or a parent of them): the Hub's
   `.:/project:ro` becomes a 1 MiB tmpfs there, with `group-gate/group-gate-map.conf`
-  bound into it. The two socket proxies run with `label=disable` because a
+  and `monitoring/textfile/` (core's backup metrics for the Hub's
+  [Backups tab](hub.md#backups-tab); shared with the textfile exporter, so `z`)
+  bound into it, read-only. The two socket proxies run with `label=disable` because a
   confined container can't connect to the operator's Podman socket, and the
   CLI's own short-lived helpers that bind-mount host files (`restore`,
   `backup --offsite`) also run with `label=disable` under Podman: those

@@ -442,7 +442,7 @@ Otherwise it exits 0.
 | Option | Meaning |
 |--------|---------|
 | `--json` | Machine-readable output (same exit status). The runtime is in `runtime` (`{name, version, rootless, uid, subuid_start, subuid_count, subgid_start, subgid_count, port_start, checks: [{status, text}]}`). Expiring certs are in `vault.certs_expiring` (each with `kind`: `yubikey` / `browser`), name takeovers in `dns_shadows` (`container`, `name`), the VPN in `vpn` (`{enabled, mode, public_enrol, builtin, port, subnet, up, status, providers, problem}`: `status` is `wg`'s `status.json` while it is fresh, `providers` its provider view), mcp-gate's refusal in `mcp_gate.refusing` (`null` while it serves), the passkey policy in `keycloak.passkey_policy` (`{ok, problems}`, `null` when Keycloak's admin API couldn't be used), the DNS block in `dns` (`{main, domains: {<name>: …}}`, each `{name, address_ok, address_unknown, caa_ok, would_issue, dnssec, foreign, problems, checks}` (`address_unknown`: the address set couldn't be judged — e.g. the server's IPv4 isn't known — a warning, never a problem), the main domain also `lost_account`; `null` while the DNS checks are unavailable) |
-| `--textfile` | Write the same data as Prometheus metrics to `monitoring/textfile/status.prom` for the [monitoring profile](monitoring.md): service health, Vault active, the passkey policy (`portcullis_keycloak_passkey_policy_ok`, absent when not checked), CA expiry and per-person YubiKey / browser certificate expiry (label `kind`), the DNS checks (`portcullis_dns_check`, `portcullis_dnssec_state`), and `portcullis_vpn_mode_restricted` (1 in the `admin` and `server` modes; the [`PortcullisVPNDown`](monitoring.md#alerts) alert reads it). Run it after every scheduled backup (the systemd unit does) |
+| `--textfile` | Write the same data as Prometheus metrics to `monitoring/textfile/status.prom` for the [monitoring profile](monitoring.md): service health, Vault active, the passkey policy (`portcullis_keycloak_passkey_policy_ok`, absent when not checked), CA expiry and per-person YubiKey / browser certificate expiry (label `kind`), the DNS checks (`portcullis_dns_check`, `portcullis_dnssec_state`), and `portcullis_vpn_mode_restricted` (1 in the `admin` and `server` modes; the [`PortcullisVPNDown`](monitoring.md#alerts) alert reads it). Run it after every scheduled backup (the systemd unit does). Also writes `backup_config.prom`: whether offsite (restic) is configured and `portcullis-backup.timer`'s next run |
 
 ### version
 
@@ -485,6 +485,11 @@ everything keeps running. It contains:
 - `MANIFEST.json` with the sha256 of every file, and the runtime it was taken on (`runtime: {name, version}`)
 
 It keeps the newest `BACKUP_KEEP_LOCAL` (default 7) local backups.
+
+It records the run in `monitoring/textfile/backup_local.prom` (and
+`backup_offsite.prom`), and whether offsite is configured and the backup
+timer's next run in `backup_config.prom` (the Hub's
+[Backups tab](hub.md#backups-tab) reads them).
 
 !!! danger "The backup contains the Vault root token and unseal key"
     It can decrypt the CA and every secret. Protect it like the keys.
