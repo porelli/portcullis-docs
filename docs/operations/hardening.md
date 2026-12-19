@@ -1596,6 +1596,20 @@ and your router or host firewall.
   the Sign-in paths, the public guard and the `people.<domain>` check for the
   VPN `/vpn/` enrolment paths. Because those three need every candidate inside
   their paths, the cut candidates can only make them stricter.
+- **Portal links.** The portal at `https://<domain>/` links only to `https`
+  URLs on the main domain or an enrolled domain from the Hub's
+  `portal-apps.json`. group-gate checks each URL with Python's `urlsplit`,
+  but a browser parses it by the WHATWG URL standard, which reads `\` as `/`
+  and drops tabs and newlines. So `https://evil.example\.example.com/` would
+  pass a plain host check and open `evil.example`. A link is therefore kept
+  only when it has no `\`, control character (0x00–0x1F, 0x7F) or whitespace,
+  and its authority is just an ASCII host of letters, digits, `.` and `-`
+  (a valid hostname on an allowed domain) with an optional numeric port up to
+  65535. Userinfo (`@`), `[…]`, `%` escapes and non-ASCII characters such as
+  full-width dots are refused. Any other link is dropped and the rest of the
+  page still renders. A differential test against Node's WHATWG `URL` over
+  about a million hostile URLs found no kept URL whose browser host differs
+  ([contract §10](../guides/integration-contracts.md#10-landing-portal-app-list-hub-core)).
 
 ### Attribute headers
 
