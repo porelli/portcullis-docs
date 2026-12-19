@@ -1839,13 +1839,19 @@ The revocation check waits up to 180s, because Vault rebuilds delta CRLs at most
 Since 2026-12-09, some GitHub-hosted VMs (seen in westus2, on both 24.04 and 26.04, x64 and arm) start GitHub's egress proxy `/opt/hca/outbound-proxy` on `127.0.0.2:443` at boot ([actions/runner-images#15496](https://github.com/actions/runner-images/issues/15496)). Linux refuses a wildcard bind of a port that a specific address already listens on, so publishing Traefik's `443:443` fails with "failed to bind host port … 0.0.0.0:443 … address already in use". It hits about 1 job in 35–40. Port 80 is not affected.
 
 - **Diagnostics:** every job's failure logs print what listens on :80 / :443 (`sudo ss -ltnpH`). `./portcullis` itself names the holder when the engine refuses a host port.
-- **Automatic re-run:** `.github/workflows/ci-flake-rerun.yml` (workflow_run of CI; logic in `.github/ci/flake-rerun.sh`, tested by `tests/test_flake_rerun.sh`) re-runs a failed run's failed jobs once.
-    - It does this only on the run's first attempt, and only when every failed job's log has both the 0.0.0.0:443 refusal and the `ss` line naming `outbound-proxy` on 127.0.0.2:443. Any other failure means nothing is re-run.
+- **Fail fast:** every job that publishes the runner's :80 / :443 runs `.github/ci/port443-precheck.sh` as the step right after checkout, before any image pull or stack start. This covers Traefik on the runner's Docker or Podman, and e2e-k3s' Docker phase.
+    - If anything already listens on :80 or :443, the step prints the `ss` output and a FAIL line, then exits 1 within seconds. Before, the job failed 5–10 minutes in.
+    - When GitHub's outbound-proxy on 127.0.0.2:443 is the only listener, the line says `only GitHub's outbound-proxy holds 127.0.0.2:443`. Any other listener, such as a leftover container, gets a different line and is never re-run.
+    - It runs on GitHub-hosted runners only (`RUNNER_ENVIRONMENT`). The builder, the EC2 legs and `run-job.sh` skip it.
+    - Some jobs don't have it. The k3d jobs publish no host :80 / :443, and e2e-k3s' Kubernetes Traefik uses ServiceLB hostPorts, which are iptables rules rather than a listening socket. e2e-ha-vm and the EC2 legs are self-hosted only.
+    - `tests/test_ci_precheck.py` (unit-tests) checks that the jobs with the pre-check are exactly the jobs whose failure logs print the `ss` line.
+- **Automatic re-run:** `.github/workflows/ci-flake-rerun.yml` (workflow_run of CI; logic in `.github/ci/flake-rerun.sh`, tested by `tests/test_flake_rerun.sh`, which also runs the pre-check script against a fake `ss`) re-runs a failed run's failed jobs once.
+    - It does this only on the run's first attempt. Every failed job's log must have the `ss` line naming `outbound-proxy` on 127.0.0.2:443, together with either the 0.0.0.0:443 refusal or the pre-check's outbound-proxy line. Any other failure means nothing is re-run.
     - It checks out only main's script, reads logs as data, and its one permission is `actions: write`.
     - On a Dependabot PR the auto-merge workflow would re-run a red first attempt as well. It waits 120 seconds first (`RERUN_DELAY`) and leaves alone a run that this workflow already re-ran, so a run is never re-run twice for one failure. No `update-failed` issue is opened for the first attempt.
 - **By hand:** `gh workflow run ci-flake-rerun.yml -f run_id=<id>` prints the decision. Add `-f dry_run=false` to re-run.
 
-The workflow goes once GitHub fixes the runners.
+The workflow and the pre-check go once GitHub fixes the runners.
 
 ### Releases (`release.yml`)
 
