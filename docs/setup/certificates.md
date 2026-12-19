@@ -431,7 +431,33 @@ certificate still succeeds. Revocation is enforced in three places:
       API or UI reach the delta CRL within about 2 minutes (Vault's periodic
       rebuild runs once a minute) and are denied at group-gate's next
       refresh. If Vault is unreachable, the last good copy of each CRL is
-      kept and the serial list still applies.
+      kept and the serial list still applies. A fetched CRL counts only if
+      it came without a redirect, its CA's file (`certs/yubikey-ca.crt` or
+      `certs/browser-ca.crt`) names its issuer and verifies its signature,
+      it is the expected kind (full or delta), no other list of that kind
+      already holds that CA's CRL, and it isn't older than the
+      last CRL that list accepted (CRL Number, else thisUpdate). Any other
+      CRL is treated like an unreachable Vault: the last good copy stays,
+      and the log names the reason (`CRL fetch from … failed (CrlRefused:
+      …)`). A redirect is refused too, so on Kubernetes with HA a Vault
+      standby's `307` during a leader change is a failed fetch: the last good
+      copy stays. A rolled-back list is refused, also across restarts:
+      group-gate keeps each list's order in `/data/crl-order.json` on its
+      data volume (per volume: a Kubernetes HA replica on a new, empty
+      claim starts fresh). A restore starts fresh: `./portcullis restore`
+      deletes that file, because the restored Vault numbers its CRLs from
+      the snapshot again. After `pki setup --force` (a new CA key) the new
+      CA's first CRL starts a new baseline, but group-gate sees the new CA
+      file only once `./portcullis up` or `upgrade` has run: on Docker /
+      Podman that restarts it; on Kubernetes it syncs the file, which
+      group-gate picks up in place and through its rollout. Until then the
+      new CA's CRLs are refused and the last good copies stay. Each CA's certificates count only while that CA has a full
+      and a delta CRL of its own accepted, neither more than an hour past
+      its nextUpdate. A missing, unreadable or stale list stops only its
+      own CA's certificates (safe: each CA's revocations appear only on its
+      own lists), and group-gate logs a start-up WARNING for a CA
+      without lists. Until `pki setup` has written the two CA files, every
+      CRL is refused and no certificate counts.
 2. **Keycloak certificate login**: each certificate step checks its own CA's
    CRLs (above). It fails closed when the CRL is unavailable or stale.
 3. **Certificate binding**: sessions on templates that need a certificate
