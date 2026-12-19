@@ -443,9 +443,15 @@ certificate still succeeds. Revocation is enforced in three places:
       standby's `307` during a leader change is a failed fetch: the last good
       copy stays. A rolled-back list is refused, also across restarts:
       group-gate keeps each list's order in `/data/crl-order.json` on its
-      data volume. A restore starts fresh: `./portcullis restore` deletes
-      that file, because the restored Vault numbers its CRLs from the
-      snapshot again. Each CA's certificates count only while that CA has a full
+      data volume (per volume: a Kubernetes HA replica on a new, empty
+      claim starts fresh). A restore starts fresh: `./portcullis restore`
+      deletes that file, because the restored Vault numbers its CRLs from
+      the snapshot again. After `pki setup --force` (a new CA key) the new
+      CA's first CRL starts a new baseline, but group-gate sees the new CA
+      file only once `./portcullis up` or `upgrade` has run: on Docker /
+      Podman that restarts it; on Kubernetes it syncs the file, which
+      group-gate picks up in place and through its rollout. Until then the
+      new CA's CRLs are refused and the last good copies stay. Each CA's certificates count only while that CA has a full
       and a delta CRL of its own accepted, neither more than an hour past
       its nextUpdate. A missing, unreadable or stale list stops only its
       own CA's certificates (safe: each CA's revocations appear only on its
