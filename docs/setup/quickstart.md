@@ -9,7 +9,7 @@ command: `./portcullis init`.
     To run everything as one unprivileged account instead, use rootless Podman 5.4 or later with the Docker CLI and compose plugin: see [Rootless Podman](../operations/rootless-podman.md).
 - `openssl`, `jq` and `curl` on the host (the CLI checks for them)
 - **A domain you control**, with DNS hosted at a provider Traefik's ACME client (lego) supports: Cloudflare, Porkbun, Route53, DigitalOcean, Hetzner, ... (see [DNS Configuration](dns.md))
-- **A server** with ports 80 and 443 reachable (VPS, home server, or local machine)
+- **A server** with ports 80 and 443 reachable (VPS, home server, or local machine). `init`, `up` and `upgrade` build group-gate (Rust) on the host: the first build pulls the Rust builder image (about 1 GB) and the crates from crates.io, and the compile takes minutes of CPU and about 1–2 GB of RAM (Docker / Podman; on Kubernetes the image comes from the registry unless `PORTCULLIS_KUBE_IMAGES=local`). The build cache grows with each source change. A 1 vCPU / 1 GB server hasn't been measured.
 - **A YubiKey** (or another FIDO2 key) for WebAuthn. `ykman` is only needed for YubiKey certificates (PIV)
 
 ## Before you start: DNS

@@ -309,11 +309,16 @@ CI fails if any of these is missing.
   `traefik_acme` volume read-only. It prints only the account URI
   (`.letsencrypt.Account.Registration.uri`, checked to be a plain `https`
   URI), never anything else from the file, which holds private keys
-- for backups, the volume snapshot and LLDAP check: the `portcullis-group-gate`
+- for backups, the volume snapshot and LLDAP check: the `portcullis-pyhelper`
   image (built first if missing), the volume owner's uid, `--network none`,
   read-only, no capabilities. Each volume is mounted at `/vol`, a path the
-  group-gate image doesn't have, so an empty named volume is never given the
+  pyhelper image doesn't have, so an empty named volume is never given the
   helper image's mountpoint owner
+- for restore's removal of group-gate's CRL order state (`crl-order.json`),
+  the CLI's pinned helper image as group-gate's uid with group 10001,
+  `--network none`, no capabilities; nothing is run inside group-gate, whose
+  image is the Rust binary alone (on Kubernetes, a restricted helper pod on
+  each claim)
 - `restic`: fully qualified and pinned, the operator's uid, read-only, no
   capabilities; `--network none` for a local repository
 - for `backup verify`, a fully qualified, pinned `postgres` without network
