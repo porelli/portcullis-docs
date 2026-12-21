@@ -152,7 +152,7 @@ A permissions snapshot only undoes a permissions fix on the same folder: it
 records inodes, so it doesn't apply to files restored from another backup.
 
 !!! note "First backup on a fresh host"
-    On a host without the `group-gate` image (a fresh install before the first `portcullis up`, or after `docker image rm`), `./portcullis backup` builds it first (needs network access to Docker Hub and PyPI for the pinned, hashed Python dependencies: cryptography, PyJWT). Its snapshot and LLDAP-count helpers mount each volume at `/vol`, a path the group-gate image doesn't have, so an empty named volume is never given the helper image's mountpoint owner.
+    On a host without the `portcullis-pyhelper` image (a fresh install before the first `portcullis up`, or after `docker image rm`), `./portcullis backup` builds it first (needs network access to Docker Hub). Its snapshot and LLDAP-count helpers mount each volume at `/vol`, a path the pyhelper image doesn't have, so an empty named volume is never given the helper image's mountpoint owner.
 
 ```bash
 ./portcullis backup            # local backup

@@ -269,11 +269,9 @@ Every core service gets:
   own image: the official Keycloak pinned `tag@sha256` plus the sign-in
   extension built with Gradle dependency verification; core `main` defaults to
   its `edge` tag, the latest build of the extension repo's `main`, and a core
-  release pins a released tag by digest); enroll
-  and group-gate are built from `enroll/Dockerfile` / `group-gate/Dockerfile`,
-  whose base images are pinned. group-gate's Python dependencies are exact pins
-  with hashes in `group-gate/requirements.txt`, installed wheels-only with
-  `pip install --require-hashes`
+  release pins a released tag by digest); enroll, pyhelper
+  and group-gate are built from their Dockerfiles,
+  whose base images are pinned
 
 CI fails if any of these is missing.
 
@@ -288,7 +286,8 @@ CI fails if any of these is missing.
 | sessions (Valkey) | 999:1000 (the image's `valkey`) | read-only (`tmpfs /data`) | — | an unauthenticated `PING` must answer `NOAUTH` | Image `valkey/valkey` alpine, pinned. The [session store](#session-store-sessions) of both oauth2-proxies: no ports, only on `portcullis-sessions`, no persistence (`save ""`, `appendonly no`), `maxmemory 64mb` with `volatile-ttl`, `mem_limit` 128m, `pids_limit` 64. Reads `secrets/sessions/valkey.conf` read-only |
 | forward-auth (oauth2-proxy) | 65532 (distroless) | read-only | — | **none** | Exception: the image has no shell or HTTP client. Sessions in `sessions` (user `forward-auth`), starts once it is healthy |
 | forward-auth-ext (oauth2-proxy) | 65532 (distroless) | read-only | — | **none** | Same image, provider config, client and cookie secret as forward-auth; serves extra-domain hosts only (contract §5): relative callback `/oauth2/callback` built from the request host (`X-Forwarded-Host`, trusted from `OAUTH2_PROXY_TRUSTED_PROXY_IPS` only), host-only cookie `__Host-portcullis_ext` (`Secure`, no `Domain`, `Path=/`), no redirect whitelist (only relative redirects are accepted). Both oauth2-proxies send PKCE S256 and the `portcullis-forward-auth` client requires it (`pkce.code.challenge.method`), so a code delivered to a stale callback URI is useless without the verifier. Routed only by the Hub's per-host `Host(<h>) && PathPrefix(/oauth2/)` routers. Its middleware `portcullis-auth-ext` lists the same `authResponseHeaders` / `authResponseHeadersRegex` as `portcullis-auth` (CI compares them) |
-| group-gate | 10003:10003 + group 10001 (`group_add`) | read-only (`tmpfs /tmp`) | — | `/healthz` | Image `portcullis-group-gate`: pinned `python` alpine base + `cryptography` (CRL and CA-file parsing, CRL signature checks) and `PyJWT` (token claims) + the script. Mounts `certs/yubikey-ca.crt` and `certs/browser-ca.crt` read-only (`/etc/group-gate/ca/`). Writes only `group_gate_data` (`/data`, owned `10003:10001`): the opened log `opened/` (mode 2770, group 10001; files 0640) for sign-in history, and `crl-order.json` (0640: each revocation list's last accepted CRL Number, thisUpdate and CA key, so a rolled-back list is refused across restarts; kept per group-gate volume, each HA replica its own, so a new replica starts fresh; `./portcullis restore` deletes it). A write failure never denies a request |
+| group-gate | 10003:10003 + group 10001 (`group_add`) | read-only (`tmpfs /tmp`) | — | `group-gate healthcheck` | Image `portcullis-group-gate`: static Rust binary in a `scratch` image (no shell, no Python). Mounts `certs/yubikey-ca.crt` and `certs/browser-ca.crt` read-only (`/etc/group-gate/ca/`). Writes only `group_gate_data` (`/data`, owned `10003:10001`): the opened log `opened/` (mode 2770, group 10001; files 0640) for sign-in history, and `crl-order.json` (0640: each revocation list's last accepted CRL Number, thisUpdate and CA key, so a rolled-back list is refused across restarts; kept per group-gate volume, each HA replica its own, so a new replica starts fresh; `./portcullis restore` deletes it). A write failure never denies a request |
+| pyhelper (profile `tools`) | 65534:65534 | read-only | — | — | Image `portcullis-pyhelper`: pinned `python` alpine base, standard library only. The backup and restore SQLite helpers (`scripts/lib/backup.sh`: snapshot, LLDAP check, LLDAP count) and `smtp.py` (CI mail checks) run `python3 -c` inside this image. Each helper mounts one volume at `/vol` (a path the image doesn't have), `--network none`, no capabilities, never started. The image has no `/data` and no entrypoint: callers run `python3 -c` |
 | hub | 10001:10001 (image) | read-only (`tmpfs /tmp`, `/home/hub` (1777: Podman's compat API refuses uid=/gid=)) | — | image `HEALTHCHECK` (`/healthz`) | Writes `/data` (volume) and `/project/templates` (chowned to 10001 by `./portcullis up`). Mounts `group_gate_data` read-write at `/group-gate-data` only to read the opened log and delete day files older than the history limit (never today's). Go; libraries: yaml.v3, alecthomas/participle/v2 (custom-override and rule parser), go-ldap/ldap/v3, hasura/go-graphql-client, Nerzal/gocloak/v14, moby/moby/client + api |
 | enroll | 10002:10002 (`USER` in Dockerfile) | read-only | — | `/healthz` | Reads `secrets/enroll/` via group 10002. Generates browser certificates' keys in memory, answers the `.p12` and its password once to the Hub, clears them and never stores or logs them |
 | dns-tool (profile `tools`) | 10004:10004 | read-only | — | none (one-shot) | Image `portcullis-domains` (entrypoint `domains dns`, built if missing, never pulled). Only `./portcullis dns …` starts it (`docker compose run --rm --no-deps -T`); the image's health check is disabled for it. Network `domains-egress` only; no volumes, no `environment`, no `env_file`, no ports, no Traefik labels; `mem_limit` 128m, `pids_limit` 64. The provider credentials arrive as JSON on stdin ([The dns tool](#the-dns-tool)) |
@@ -1598,7 +1597,7 @@ and your router or host firewall.
   their paths, the cut candidates can only make them stricter.
 - **Portal links.** The portal at `https://<domain>/` links only to `https`
   URLs on the main domain or an enrolled domain from the Hub's
-  `portal-apps.json`. group-gate checks each URL with Python's `urlsplit`,
+  `portal-apps.json`. group-gate checks each URL with `urlsplit`,
   but a browser parses it by the WHATWG URL standard, which reads `\` as `/`
   and drops tabs and newlines. So `https://evil.example\.example.com/` would
   pass a plain host check and open `evil.example`. A link is therefore kept
