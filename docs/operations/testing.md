@@ -52,7 +52,7 @@ exactly as on a real install. Every step drives the stack through
     - backups' `MANIFEST.json` names the Hub and Keycloak images; `upgrade` warns about a pinned `HUB_IMAGE` or `KEYCLOAK_IMAGE`
     - `config_apply` with `ACME_STAGING=true` writes the staging `ACME_CA_SERVER` and touches no file under `traefik/`
     - the session store's config (`sessions_prepare`): `secrets/sessions` 0700, `valkey.conf` 0640 group 1000 through the helper; exactly three users — `default` off with no password, keys, channels or commands, `forward-auth` on `~_oauth2_proxy-*` and `forward-auth-ext` on `~__Host-portcullis_ext-*`, each `-@all` plus exactly `ping get set del evalsha eval msetnx mset getrange pexpire mget` and its password's SHA-256 —; no broad or dangerous grant, no cleartext password, nothing printed; no persistence, `maxmemory 64mb` `volatile-ttl`; an unchanged config is not rewritten, a rotated password rewrites it in place (same inode) and flags it; a missing password fails; `sessions_restart_if_changed` restarts only a running store and only when it changed; `secrets_fix_perms` repairs the modes; the compose `user` matches `CT_UID_SESSIONS:CT_GID_SESSIONS`
-- **`tests/test_group_gate.py`.** group-gate unit tests (run in a venv with `pip install --require-hashes -r group-gate/requirements.txt`):
+- **`tests/test_group_gate.py`.** unit tests of the Python gate kept as the Rust gate's oracle, `tests/gate_diff/python/group-gate.py` (CI runs them in the oracle's pinned Python image, in a venv with `pip install --require-hashes --only-binary=:all: -r tests/gate_diff/python/requirements.txt`; `.github/ci/unit-tests-group-gate.sh`):
     - policy file v6 (contract §4): only version 6 (v5 and older, a float or string `6`, no `version`, a missing file → deny), every v6 key required (`methods` … `add_stronger`) and no unknown key, maps keyed by full hostname (exact match after lowercasing and stripping a numeric port and trailing dots; never a subdomain or parent fallback), keys that aren't valid hostnames deny, `extra_domains` (malformed or overlapping the main domain's core hosts → deny), hosts outside the main and added domains denied
     - compiled rules: an unknown leaf (`webauthn`, a family, `inv`, an amr value), a leaf that isn't switched on, an unknown `op`, 0 or > 8 items, > 4 levels, > 48 leaves, a template id, `default`, `hosts` or `core` reference that isn't published, `core` keys that aren't gated core hosts, bad `people` / `add_stronger` → deny (`policy_error`)
     - the shared rule vectors `tests/signin_vectors.json` (a byte copy of the Hub's `internal/signin/testdata/vectors.json`): every evaluated case's `satisfied` and `alternatives` (set of sets, each listed once), every `reject` case refused
@@ -74,6 +74,8 @@ exactly as on a real install. Every step drives the stack through
     - `expiring` array: membership treated as absent once `now >= at`, token withholding (`Authorization` and `X-Forwarded-Access-Token` withheld when an expired membership is stripped)
     - branding (`BrandingTest`): the inline mark and `data:` favicon match the pinned sha256 of `concept-1-mark-dark.svg` and `favicon.svg`; every group-gate page (portal, step-up, present-certificate, needs-stronger in both forms, ended, deny) carries both; `PORTAL_CSP` and `SIGNIN_CSP` allow `img-src data:`; no page loads anything external
 - **`tests/test_branding.py`** (step "branding copies"): the Keycloak login theme's favicon and mark are byte copies of the branding source (the pinned sha256 of `favicon.ico` and `concept-1-mark-dark.svg`), `theme.properties` loads `css/portcullis.css` after `css/styles.css`, and that stylesheet puts `../img/portcullis-mark.svg` in `#kc-header-wrapper::before`; the gate's art (`portcullis-arch.svg`, `portcullis-gate.svg`: the logo's colours and arch, viewBox 32 × 34, no script), `scripts=js/portcullis-gate.js`, and the stylesheet's drop / rise / still / reduced-motion rules.
+- **`gate-rust`** job (CI job `gate-rust`, needs gate-diff's binary too): the Rust toolchain at `group-gate/rust-toolchain.toml`'s channel (checked; the builder has no rustup), `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, the Docker image build (`group-gate/Dockerfile`: `FROM --platform=$BUILDPLATFORM` builder cross-compiles the other musl triple with clang + rust-lld, a native build installs nothing; never QEMU), the image's `/data` checked `10003:10001 0750`, and the binary extracted for `gate-diff`.
+- **`gate-diff`** job (the differential harness, CI job `gate-diff`, needs `gate-rust`): the Rust gate's binary (from its Docker image, exactly what ships) against the Python oracle (`tests/gate_diff/python/group-gate.py`, kept as the Rust gate's oracle, ruling R13). Everything Python runs in the oracle's own pinned Python image (`tests/gate_diff/python/Dockerfile`'s FROM, the interpreter's source of truth: frozen at python 3.15.2, the interpreter the port and its vectors were fitted to, with a Dependabot `ignore`, until the follow-up PR deletes the oracle; `pyhelper/Dockerfile` follows Dependabot on its own). The vectors in `group-gate/tests/vectors/` are the oracle's output: `tests/gate_diff/oracle.py --check` checks they regenerate byte for byte (oracle_http needs 127.0.0.1 sockets). Then the harness self-test (`tests/gate_diff/test_harness.py`) and the run (`tests/gate_diff/run.py --rust <bin> --python-gate <oracle>`, seed = run id, printed; `GATE_DIFF_SEED=<id>` repeats it): 5000 generated requests at most within 300 s (ruling R5), no request bodies, header values hashed. The accepted-differences class (spec "Proof of equality" §2, pass bar B; `group-gate/PORTING.md`): deny-side differences where Rust refuses something Python accepts through its own path (Python never answers such a request either), availability-only differences (stricter startup refusals, clearer error texts), and recorded limits of forward-auth (a credential in a POST body passes the guard, which never sees it). The report and any candidate accepted cases are uploaded.
 - **`tests/test_e2e_fsops.py`** (step "e2e helper unit tests"). It runs with the same venv's interpreter, and needs nothing but the standard library. It tests `run_op` from `tests/e2e/e2e_fsops.py`, the module `e2e_filesharing.py` takes it from, against a fake Hub API. No stack, network or Playwright is involved:
     - a busy `409` whose record is the Hub's own running `restart` is waited for, polled by that restart's `op_id`. If the restart ends ok, the operation is sent exactly once more; if it ends failed, the test fails with its record.
     - any other `409` fails at once: another op, a restart that is no longer running, plain text, or a second `409` after the resend.
@@ -1829,7 +1831,7 @@ Core CI caches what it safely can. Caches are written only on pushes to `main`.
     - After `docker load`, every name set by the tarball is removed. Each ref is then re-pulled by its pinned digest (with retry and backoff), so the engine reuses a loaded image only if its content-addressed ID matches the registry's config digest.
 - **enroll and group-gate images:** buildx layer cache (`type=gha`).
 - **Go:** module and build cache through `setup-go`, with `go mod verify`.
-- **Python:** pip and Playwright browsers, cached on the runner image (`ImageOS`, as above: Playwright's browser builds are per distro) and the pinned requirements file (`group-gate/requirements.txt` has `--require-hashes`).
+- **Python:** pip and Playwright browsers, cached on the runner image (`ImageOS`, as above: Playwright's browser builds are per distro) and the pinned requirements file (the Python oracle's `tests/gate_diff/python/requirements.txt` has `--require-hashes`).
 - **Runner images:** every job that installs Playwright's system packages (`playwright install-deps`) runs on `ubuntu-24.04`; the 26.04 image lacks some of its font packages. e2e-podman, e2e-k3s and e2e-servers* stay on `ubuntu-26.04` (e2e-servers installs Playwright's deps there, which resolve).
 
 The revocation check waits up to 180s, because Vault rebuilds delta CRLs at most once a minute.
@@ -1881,7 +1883,7 @@ PRs, so a major never holds the auto-mergeable updates back. Core covers:
   everywhere at once
 - every Go module
 - the GitHub Actions
-- the group-gate and e2e Python requirements
+- the Python oracle (`tests/gate_diff/python`) and e2e Python requirements
 
 The templates repo doesn't group its images: each dependency of each
 template gets its own PR, so one broken app never holds the other templates'
@@ -1982,7 +1984,7 @@ command".
 ### Running the core tests locally
 
 ```bash
-python3 tests/test_group_gate.py   # in a venv with group-gate/requirements.txt
+python3 tests/test_group_gate.py   # in a venv with tests/gate_diff/python/requirements.txt
 python3 tests/test_e2e_fsops.py
 python3 tests/test_e2e_mailcheck.py
 bash tests/test_cli.sh
