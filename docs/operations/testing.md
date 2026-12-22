@@ -75,7 +75,7 @@ exactly as on a real install. Every step drives the stack through
     - branding (`BrandingTest`): the inline mark and `data:` favicon match the pinned sha256 of `concept-1-mark-dark.svg` and `favicon.svg`; every group-gate page (portal, step-up, present-certificate, needs-stronger in both forms, ended, deny) carries both; `PORTAL_CSP` and `SIGNIN_CSP` allow `img-src data:`; no page loads anything external
 - **`tests/test_branding.py`** (step "branding copies"): the Keycloak login theme's favicon and mark are byte copies of the branding source (the pinned sha256 of `favicon.ico` and `concept-1-mark-dark.svg`), `theme.properties` loads `css/portcullis.css` after `css/styles.css`, and that stylesheet puts `../img/portcullis-mark.svg` in `#kc-header-wrapper::before`; the gate's art (`portcullis-arch.svg`, `portcullis-gate.svg`: the logo's colours and arch, viewBox 32 × 34, no script), `scripts=js/portcullis-gate.js`, and the stylesheet's drop / rise / still / reduced-motion rules.
 - **`gate-rust`** job (CI job `gate-rust`): the Rust toolchain at `group-gate/rust-toolchain.toml`'s channel (checked; the builder has no rustup), `cargo fmt --check`, the shared lint table and `cargo clippy --locked --all-targets -- -D warnings`, `cargo deny check`, and the image check described under [Rust hardening](#rust-hardening), then `cargo test --locked` (also replaying the fuzz seeds and crash regressions through the fuzz harness, `tests/fuzz_regressions.rs`; including `tests/diff_fixed.rs`: the last green differential harness run, `tests/vectors/diff_fixed.json` from CI run 50896926517, replayed through the real server with the recorded clock and fixture files, as strictly as the harness checked it — every answer, the `/metrics` snapshots and health checks between exchanges included (status, headers but `Date`, and body exactly); the per-request `/metrics` deltas; each exchange's opened-log lines, none on a deny; the gate's log per start; and the harness's secret scan over answers, log lines and opened-log lines; the counts are pinned exactly: 6360 answers, 13141 requests, 6744 snapshots, 37 starts, 5483 log lines, 417 opened-log lines; `tests/pages.rs` `arch_and_gate_are_the_theme_copies` holds the gate's two SVGs byte-equal to the theme's `portcullis-{arch,gate}.svg`; `tests/lockstep.rs` ties the vendored certificate parser to its own pin `group-gate/vendor/cryptography-x509.pin`, independent of the e2e `cryptography` pin, so a Dependabot bump there can't fail it; `tests/diff_fixed_answers.rs` also replays, answers only, the first export (`tests/vectors/diff_fixed_answers_50886212472.json`, CI run 50886212472: exactly 7153 answers in 14761 requests), kept because those requests were proven against the Python oracle and can't be proven again), the Docker image build (`group-gate/Dockerfile`: `FROM --platform=$BUILDPLATFORM` builder cross-compiles the other musl triple with clang + rust-lld, a native build installs nothing; never QEMU), the image's `/data` checked `10003:10001 0750`. The Python gate, its oracle and the differential harness are gone: the vectors in `group-gate/tests/vectors/` are fixed expectations, never regenerated, so an intended behaviour change edits them on purpose (`group-gate/PORTING.md`).
-- **`gate-fuzz`** job (CI job `gate-fuzz`): the pinned nightly and cargo-fuzz (both sha256-checked), every cargo-fuzz target of `group-gate/fuzz` built with debug assertions, `fuzz/Cargo.lock` unchanged by the build, and each target run for 60 s from its seed corpus. A crash fails the job and uploads its input as the `gate-fuzz-crashes` artifact. See [Rust hardening](#rust-hardening).
+- **`gate-fuzz`** job (CI job `gate-fuzz`): the pinned nightly and cargo-fuzz (both sha256-checked), `fuzz/Cargo.lock`'s crates fetched `--locked`, every cargo-fuzz target of `group-gate/fuzz` built offline with debug assertions, `fuzz/Cargo.lock` unchanged by the build, and each target run for 60 s from its seed corpus. A crash fails the job and uploads its input as the `gate-fuzz-crashes` artifact. See [Rust hardening](#rust-hardening).
 - **`tests/test_e2e_fsops.py`** (step "e2e helper unit tests"). It runs with the runner's `python3` and needs nothing but the standard library. It tests `run_op` from `tests/e2e/e2e_fsops.py`, the module `e2e_filesharing.py` takes it from, against a fake Hub API. No stack, network or Playwright is involved:
     - a busy `409` whose record is the Hub's own running `restart` is waited for, polled by that restart's `op_id`. If the restart ends ok, the operation is sent exactly once more; if it ends failed, the test fails with its record.
     - any other `409` fails at once: another op, a restart that is no longer running, plain text, or a second `409` after the resend.
@@ -140,8 +140,10 @@ exactly as on a real install. Every step drives the stack through
 group-gate is the first Rust component, and these checks are set up so that
 enroll, wg and mcp-gate reuse them when they are ported.
 `.github/ci/rust-hardening.sh` runs the checks every crate shares:
-`install-deny`, `install-fuzz`, `deny <crate>`, `lints <crate>` and
-`fuzz <crate> <secs>`. `.github/ci/rust-image-check.sh` checks an image. The
+`install-deny`, `install-fuzz`, `deny <crate>`, `lints <crate>`,
+`locks <crate>`, `seeds <crate>` and `fuzz <crate> <secs>`.
+`.github/ci/rust-image-check.sh` checks an image and
+`.github/ci/rust-container-check.sh` a running container. The
 details, and what each check found, are in core's `group-gate/SECURITY.md`.
 
 #### Supply chain
@@ -153,7 +155,9 @@ fails on:
 - any RustSec advisory: vulnerable, unmaintained or unsound crates;
 - a yanked version;
 - a source other than crates.io (no other registry, no git);
-- a wildcard version, or `openssl` / `native-tls`;
+- a wildcard version;
+- a second crypto stack or C TLS library: OpenSSL (also vendored), native-tls,
+  aws-lc, BoringSSL or mbedTLS;
 - a licence other than MIT, Apache-2.0 (or with the LLVM exception),
   BSD-2/3-Clause, ISC, MPL-2.0, Unicode-3.0 or Zlib.
 
@@ -200,28 +204,51 @@ Besides "no panic, overflow or hang", the harness checks that:
 
 - the step-up return path stays on the same host;
 - `rule_satisfied` agrees with the rule's alternatives;
-- a sent header never holds CR, LF or NUL;
+- every header the gate builds can be sent. This is checked before the gate's
+  own guard would turn a bad header into a 500, and only for requests the
+  HTTP parser can deliver;
 - the gate's own paths never allow a request without the username header;
 - `/metrics` series stay bounded.
 
 The seeds (`group-gate/fuzz/seeds/`, at most 40 a target) are built from the
-test vectors by `fuzz/make_seeds.py`. A crash input is kept in
-`fuzz/regressions/<target>/` with its fix, and `cargo test` replays the seeds
-and regressions on stable.
+test vectors by `fuzz/make_seeds.py`. `gate-rust`'s step "fuzz lock and seeds"
+fails when:
+
+- the committed seeds differ from what the script writes;
+- `fuzz/Cargo.lock` lacks a version that `Cargo.lock` ships (the fuzz build
+  must test the shipping versions).
+
+`gate-fuzz` fetches the crates with `cargo fetch --locked` and then builds
+offline. A crash input is kept in `fuzz/regressions/<target>/` with its fix.
+`cargo test` replays the seeds and regressions on stable, and checks that the
+fuzz crate's targets are exactly the harness's.
 
 #### Container
 
 `gate-rust`'s step "The image is the static binary alone, non-root" checks
 that:
 
-- the image holds exactly `/usr/local/bin/group-gate` and `/data`, so there
-  is no shell or libc;
+- the image's own layers (`docker save`) hold exactly
+  `/usr/local/bin/group-gate` and `/data`, so there is no shell or libc, and
+  no whiteout, link, device or setuid/setgid entry;
 - it runs as `10003:10003`, and its command is the binary alone;
+- the binary is owned by root and can't be written at run time;
 - the binary is a static ELF (no interpreter) with a non-executable stack and
-  RELRO.
+  full RELRO (BIND_NOW).
 
-build-and-test checks the running container (its first item under "YubiKey
-certificates at the handshake"). The chart's pods are held to the same
+build-and-test checks the running container against
+`.github/ci/container-specs/group-gate.json` (its first item under "YubiKey
+certificates at the handshake"):
+
+- the user, groups, read-only root, no capability and no-new-privileges;
+- a named network only, and no host namespace;
+- no unconfined seccomp or AppArmor profile, and no `label=disable`;
+- no device and nothing published;
+- 128 MiB of memory and 64 pids;
+- an allowlist of mount destinations, each with its read-write flag.
+
+unit-tests proves that each rule of both checks fails on a bad input
+(`tests/test_rust_image_files.py`, `tests/test_rust_container_check.sh`). The chart's pods are held to the same
 baseline by `tests/k8s_hardening.py`.
 
 #### Running them locally
@@ -256,7 +283,7 @@ the internal PKI) and verifies:
     - LLDAP users show up through the federation
     - the `email-unverified` scope has exactly one mapper (`email`), also after a second `keycloak configure`; a throwaway direct-grant client with that scope instead of `email` gets `email` but no `email_verified` in the ID token, access token and userinfo, while the built-in `email` scope sends `email_verified: false`
 - **YubiKey certificates at the handshake**
-    - group-gate as it runs: `docker inspect` must show user `10003:10003` with groups 10001 and 10007 only, a read-only root, every capability dropped and none added, `no-new-privileges`, not privileged, no engine socket and no published port (see [Rust hardening](#rust-hardening))
+    - group-gate as it runs, against `.github/ci/container-specs/group-gate.json`: user `10003:10003` with groups 10001 and 10007 only, a read-only root, every capability dropped and none added, `no-new-privileges`, not privileged, a named network and no host namespace, no unconfined profile, no device or published port, 128 MiB and 64 pids, and only the allowed mounts with their read-write flags (see [Rust hardening](#rust-hardening))
     - the Hub isn't running yet, so the step writes policy file v6 into `hub_data` (the starting methods, Standard the default, every gated core page on Standard; later steps add their keys to it): without a file group-gate denies everything
     - requests with no cert, or a cert from another CA, are rejected
     - cert info, including the serial, reaches the backend
