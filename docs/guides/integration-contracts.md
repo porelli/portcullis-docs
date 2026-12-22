@@ -2513,6 +2513,7 @@ New users are onboarded **without a password**. The admin creates the user in th
 - **What the Hub does.**
     - **New user (invite mode, the default).** LLDAP `createUser` with no password, group memberships, pre-import into Keycloak, then `POST /internal/invites`. The Hub sets **no** required action: the invite registers the key. If the invite secret is missing, the Hub refuses invite-mode creation before creating anything.
     - **"Send new invite"** on any user except `portcullis-hub`, `admin` and administrators.
+    - **Usernames.** The Hub sends invite requests only for names that follow its username rule (`^[a-z0-9][a-z0-9._-]{0,63}$`), for "Send new invite" and "Reset passkeys" too. LLDAP's own UI and API accept names such as `a=b` or `a,b`; for those the Hub answers `400` "This username can't get a setup link; rename it in LLDAP" (the message never quotes the name), and "Reset passkeys" with an invite refuses before removing anything.
     - **"Reset passkeys".** Removes the passkeys (§9.3), then sends a new invite (administrators: none, see below).
     - **Administrators.** The Hub computes the same administrator set as core: `lldap_admin`, `lldap_password_manager`, `INVITE_PROTECTED_GROUPS` (Hub env, same value as enroll's), and the groups of the core subdomains in `group-gate-map.conf` (Hub: `HUB_GATE_MAP_FILE`, default `$PROJECT_DIR/group-gate/group-gate-map.conf`, re-read on use).
         - It never sends invite requests for administrators. "Reset passkeys" for them skips the invite and checks this before removing anything.
