@@ -148,7 +148,7 @@ details, and what each check found, are in core's `group-gate/SECURITY.md`.
 
 #### Supply chain
 
-`gate-rust`'s step "Rust hardening (lints, cargo deny, fuzz lock, seeds)" runs cargo-deny with the repo-root
+`gate-rust`'s step "Rust hardening (clippy, lints, cargo deny, fuzz lock, seeds)" runs cargo-deny with the repo-root
 `deny.toml` on `group-gate/Cargo.lock` and `group-gate/fuzz/Cargo.lock`. It
 fails on:
 
@@ -171,9 +171,11 @@ sha256 before it is unpacked, and nightly-2026-12-15, used only for fuzzing.
 
 #### Lints
 
-`gate-rust`'s steps "Rust hardening (lints, cargo deny, fuzz lock, seeds)" and "Clippy" require the crate's
-`[lints]` table to equal `.github/ci/rust-lints.toml`, and run clippy with
-`-D warnings`. The table forbids `unsafe_code` and denies:
+`gate-rust`'s step "Rust hardening (clippy, lints, cargo deny, fuzz lock,
+seeds)" runs clippy with `-D warnings` (`rust-hardening.sh clippy`) and
+requires the crate's `[lints]` table to equal `.github/ci/rust-lints.toml`.
+`tests/lint_rust_ci.sh` (unit-tests) fails if any of these hardening steps
+leaves its job. The table forbids `unsafe_code` and denies:
 
 - `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo` and
   `unimplemented`;
@@ -211,7 +213,7 @@ Besides "no panic, overflow or hang", the harness checks that:
 - `/metrics` series stay bounded.
 
 The seeds (`group-gate/fuzz/seeds/`, at most 40 a target) are built from the
-test vectors by `fuzz/make_seeds.py`. `gate-rust`'s step "Rust hardening (lints, cargo deny, fuzz lock, seeds)"
+test vectors by `fuzz/make_seeds.py`. `gate-rust`'s step "Rust hardening (clippy, lints, cargo deny, fuzz lock, seeds)"
 fails when:
 
 - the committed seeds differ from what the script writes;
