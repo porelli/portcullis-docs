@@ -3525,7 +3525,23 @@ Each source is a git repository with one directory per app (`manifest.yaml` +
       `GET /api/sources/sync` and `<data>/source-sync.json`.
 - **Community sources.** Add more repositories in **Settings → Template sources**.
     - Source names use lowercase letters, digits, `-` and `_`.
-    - URLs must be `https://…`, `http://…`, `ssh://…` or `user@host:path`.
+    - URLs must be `https://…`, `http://…`, `ssh://…` or `user@host:path`,
+      without a query (`?…`) or fragment (`#…`).
+    - **Private repositories.** Put the credential in an `https://` URL:
+      `https://<user>:<token>@host/repo.git`, or `https://<token>@host/repo.git`.
+      The Hub splits it off when you add the source: the list, the audit,
+      `state.yaml` and the clone's `.git/config` show the URL without it, and
+      it never appears on a command line or in the Hub log. It is kept in
+      `<data>/source-credentials/<name>.json` (readable by the Hub only) and
+      given to git for the source's host only, at the clone and every sync.
+      Removing the source deletes it. **To change the token**, add the source
+      again with the same name and URL and the new credential: the Hub checks
+      it against the repository (`git ls-remote`) and replaces the stored one;
+      the source and its apps stay as they are (this also works for the
+      default `portcullis` source). A refused token keeps the stored one.
+      A credential on `http://` (it would cross the network in clear) and a
+      password on `ssh://` (use an SSH key) are refused, and so is user info
+      that isn't valid UTF-8 or holds control characters.
     - Removing a source first stops every enabled app from it.
 
 Templates from all sources are merged into one catalog. Remember that a
