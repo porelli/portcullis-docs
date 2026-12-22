@@ -168,6 +168,9 @@ fuzz targets.
 The tools are pinned in `.github/ci/rust-tools.env`: cargo-deny 0.22.3 and
 cargo-fuzz 0.13.2, each a Linux x86_64 release asset that must match its
 sha256 before it is unpacked, and nightly-2026-12-15, used only for fuzzing.
+They install into `$RUST_TOOLS_DIR`, which defaults to `$RUNNER_TEMP/rust-tools`;
+set one of the two to run the script locally. The directory must be owned by
+you and not group- or world-writable, and the tools run by absolute path.
 
 #### Lints
 
