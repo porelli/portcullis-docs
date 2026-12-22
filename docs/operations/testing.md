@@ -245,7 +245,11 @@ certificates at the handshake"):
 - no unconfined seccomp or AppArmor profile, and no `label=disable`;
 - no device and nothing published;
 - 128 MiB of memory and 64 pids;
-- an allowlist of mount destinations, each with its read-write flag.
+- an allowlist of mounts: each destination with its type, its source (a
+  bind's path in the checkout, a volume's name) and its read-write flag;
+- never an engine socket (`docker.sock`, `containerd.sock`, `podman.sock`)
+  or a host root (`/`, `/proc`, `/sys`, `/var/run`, `/run`, `/dev`) as a
+  source, at any destination.
 
 unit-tests proves that each rule of both checks fails on a bad input
 (`tests/test_rust_image_files.py`, `tests/test_rust_container_check.sh`). The chart's pods are held to the same
@@ -283,7 +287,7 @@ the internal PKI) and verifies:
     - LLDAP users show up through the federation
     - the `email-unverified` scope has exactly one mapper (`email`), also after a second `keycloak configure`; a throwaway direct-grant client with that scope instead of `email` gets `email` but no `email_verified` in the ID token, access token and userinfo, while the built-in `email` scope sends `email_verified: false`
 - **YubiKey certificates at the handshake**
-    - group-gate as it runs, against `.github/ci/container-specs/group-gate.json`: user `10003:10003` with groups 10001 and 10007 only, a read-only root, every capability dropped and none added, `no-new-privileges`, not privileged, a named network and no host namespace, no unconfined profile, no device or published port, 128 MiB and 64 pids, and only the allowed mounts with their read-write flags (see [Rust hardening](#rust-hardening))
+    - group-gate as it runs, against `.github/ci/container-specs/group-gate.json`: user `10003:10003` with groups 10001 and 10007 only, a read-only root, every capability dropped and none added, `no-new-privileges`, not privileged, a named network and no host namespace, no unconfined profile, no device or published port, 128 MiB and 64 pids, only the allowed mounts (destination, type, source, read-write flag), and never an engine socket or host root as a mount source (see [Rust hardening](#rust-hardening))
     - the Hub isn't running yet, so the step writes policy file v6 into `hub_data` (the starting methods, Standard the default, every gated core page on Standard; later steps add their keys to it): without a file group-gate denies everything
     - requests with no cert, or a cert from another CA, are rejected
     - cert info, including the serial, reaches the backend
