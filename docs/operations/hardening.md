@@ -2113,12 +2113,14 @@ least 8 different people. `.env` sets them: `PORTCULLIS_VPN_EDGE_MAX_PER_PROVIDE
 `PORTCULLIS_VPN_EDGE` (`<wg ip>:<9001 + slot>`). The Hub refuses a template
 whose ingress service, or any service sharing its network namespace, is a job,
 an AI companion, has a Traefik router or label or publishes ports; only core's
-pinned forwarder image (`ghcr.io/porelli/portcullis-forwarder`, uid 65534, for
-clients with a real tunnel interface) may share that namespace; `pid: host` is
-refused on every service of a VPN template and `network_mode: host` on the
-ingress namespace and every routed service. Templates may never use the
-`vpnsecure` entrypoint themselves (the Hub adds it per instance) or names with
-the reserved `portcullis-vpn` prefix.
+pinned forwarder image (`ghcr.io/porelli/portcullis-forwarder`, a Rust static
+musl binary in a `FROM scratch` image, uid 65534, no shell, for clients with a
+real tunnel interface; it caps concurrent connections at 4096 and dials the edge
+with a 5 s timeout) may share that namespace; `pid: host` is refused on every
+service of a VPN template and `network_mode: host` on the ingress namespace and
+every routed service. Templates may never use the `vpnsecure` entrypoint
+themselves (the Hub adds it per instance) or names with the reserved
+`portcullis-vpn` prefix.
 
 !!! warning "What the edge can't stop"
     The edge contains a buggy or misconfigured gateway: one can't claim
