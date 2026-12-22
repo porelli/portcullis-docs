@@ -3534,9 +3534,14 @@ Each source is a git repository with one directory per app (`manifest.yaml` +
       it never appears on a command line or in the Hub log. It is kept in
       `<data>/source-credentials/<name>.json` (readable by the Hub only) and
       given to git for the source's host only, at the clone and every sync.
-      Removing the source deletes it. To change the token, remove the source
-      and add it again. A credential on `http://` (it would cross the network
-      in clear) and a password on `ssh://` (use an SSH key) are refused.
+      Removing the source deletes it. **To change the token**, add the source
+      again with the same name and URL and the new credential: the Hub checks
+      it against the repository (`git ls-remote`) and replaces the stored one;
+      the source and its apps stay as they are (this also works for the
+      default `portcullis` source). A refused token keeps the stored one.
+      A credential on `http://` (it would cross the network in clear) and a
+      password on `ssh://` (use an SSH key) are refused, and so is user info
+      that isn't valid UTF-8 or holds control characters.
     - Removing a source first stops every enabled app from it.
 
 Templates from all sources are merged into one catalog. Remember that a
