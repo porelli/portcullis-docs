@@ -1848,6 +1848,8 @@ came back forever (upstream issue
     `Host(<domain>) && Path(/signed-out)`, no forward-auth) is group-gate's
     static page: no session, nothing read from the request, CSP with its
     style hash, `form-action 'none'`, `frame-ancestors 'none'`.
+  - **Access Denied and VPN only** pages carry the sign-in CSP (`form-action 'none'`).
+    Every gate page uses one inlined stylesheet with one CSP style hash, no script element, and no style attribute.
 - **Keycloak's `/admin` and `/realms/master` router** uses
   `portcullis-auth-console`: the same forward-auth, minus `Authorization` in
   `authResponseHeaders`. The admin console sends its own bearer token to the
