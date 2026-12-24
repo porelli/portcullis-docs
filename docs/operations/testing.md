@@ -2067,8 +2067,8 @@ Dependabot. They are still checked by the pin-enforcement step.
 Dependabot can't regenerate the chart's image list
 (`charts/portcullis/images.yaml` and `images.json`, written by
 `scripts/gen-images-yaml.py` from `docker-compose.yml`). A compose bump of
-an image the chart lists, a digest-only one included, fails unit-tests ("images.yaml is stale") and needs
-a hand PR that runs the generator.
+an image the chart lists, a digest-only one included, fails unit-tests
+("images.yaml is stale") and needs a hand PR that runs the generator.
 
 #### Auto-merge
 
