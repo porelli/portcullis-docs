@@ -2045,7 +2045,9 @@ PRs, so a major never holds the auto-mergeable updates back. Core covers:
 - every Go module
 - every Rust crate's `Cargo.lock` (group-gate, its fuzz workspace
   `group-gate/fuzz`, the forwarder) in one group, so the fuzz lock moves with
-  group-gate's (`rust-hardening.sh locks`)
+  group-gate's (`rust-hardening.sh locks`). The entry updates indirect
+  dependencies too (`dependency-type: all`): in the fuzz workspace,
+  group-gate's own dependencies are only lockfile entries
 - the GitHub Actions
 - the e2e Python requirements
 
@@ -2065,7 +2067,7 @@ Dependabot. They are still checked by the pin-enforcement step.
 Dependabot can't regenerate the chart's image list
 (`charts/portcullis/images.yaml` and `images.json`, written by
 `scripts/gen-images-yaml.py` from `docker-compose.yml`). A compose bump of
-an image the chart lists fails unit-tests ("images.yaml is stale") and needs
+an image the chart lists, a digest-only one included, fails unit-tests ("images.yaml is stale") and needs
 a hand PR that runs the generator.
 
 #### Auto-merge
