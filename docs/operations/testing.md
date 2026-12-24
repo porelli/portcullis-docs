@@ -90,8 +90,11 @@ exactly as on a real install. Every step drives the stack through
     - `confirm_phrase` / `pending_uuids`: the phrase the Hub's `400` asks to be typed (also inside a JSON error body), and the pending removal's uuids. A missing, confirmed, empty or blank-uuid pending removal fails.
     - `admin_view_problems`: the read-only mail admin view's flow as the browser saw it (method, status, URL per response). Every step of `ADMIN_VIEW_STEPS` (the Hub's `POST /api/mail/admin-view`, the start page and its script, the ticket's `POST /portcullis/open`, `/admin/`, `/api/discover/`, `/login`, `POST /auth/token`, `POST /jmap`) answered below 400 at least once, and no 421 or 403 anywhere; a missing or failed step, or a 421 / 403, is a problem. URLs are reported without their query.
 
+- **`tests/test_e2e_pagecheck.py`** (step "e2e helper unit tests (pagecheck)"). The runner's `python3`, standard library only. It tests the page-check helpers from `tests/e2e/pagecheck.py` (the e2e helper used by the gate and Keycloak page matrices): `matrix()` yields every browser engine × viewport size × color scheme, and `check_page()` checks for no sideways scroll, 44 px touch targets on phone viewports, no console or CSP errors, and for gate pages no script element and no style attribute, and takes a screenshot.
+
     The Python unit tests are plain `unittest` scripts, run one by one; CI has no pytest. Locally, `python3 -m pytest -q tests/` collects the same files.
 
+- **Shared-CSS copy check** (`scripts/check-shared-css.sh`, in unit-tests): core's copies of the Hub's shared CSS (`scripts/shared-css.sha256` and `shared-css.copies`) are pinned by sha256 and checked in CI.
 - **Shared sign-in vectors match the Hub.** `tests/signin_vectors.json` must equal, byte for byte, the Hub's `internal/signin/testdata/vectors.json` on the same-named porelli/portcullis-hub branch when it exists (exactly `refs/heads/<branch>`), else `main`, fetched at the commit `git ls-remote` listed (like portcullis-keycloak's `vectors` job); a failed branch lookup fails the step.
 - **Compose validity and wiring**, against a generated `.env`. `docker compose config -q` must pass for the core, apps and test compose files. It also checks:
     - `HUB_PROXY_SECRET` is generated, and an empty one is rejected
@@ -515,6 +518,8 @@ After the browser tests, the job enables the **monitoring profile** and checks:
 - group-gate, CRL, backup (textfile), CA-expiry, Traefik and Vault metrics are present
 - the alert rules are loaded, and neither `VaultSealedOrDown` nor `CrlStale` is pending or firing
 - Grafana at `metrics.<domain>` redirects unauthenticated users to sign in, and rejects a forged identity header that doesn't come from Traefik's IP
+
+After the monitoring checks, **the gate page matrix** (`.github/ci/e2e-gate-pages.sh`, `tests/e2e/e2e_gate_pages.py`): every group-gate page the job reaches (the portal as admin and as a person, step-up, Access Denied, the sign-out confirmation, the signed-out page) in Chromium and WebKit, at 390 and 1440 px, in dark and light. Screenshots go to the success artifact `e2e-gate-pages` under `pages/`.
 
 On failure, screenshots, HTML, traces and service logs are uploaded as
 artifacts. The test needs a live stack and is not collected by pytest.
@@ -941,6 +946,8 @@ Also in `e2e_signin.py`:
   credential has `userLabel` "CI key"; his synced passkey renamed "ci KEY"
   → `409`; root's credential id → `404`; the audit has
   `signin.passkey.label` with a detail ending `→ CI key`.
+
+After the sign-in tests, **the Keycloak page matrix** (`.github/ci/e2e-keycloak-pages.sh`, `tests/e2e/e2e_keycloak_pages.py`): every Keycloak page of the portcullis theme in Chromium and WebKit, at 390 and 1440 px, in dark and light. The authenticator-app setup page is checked in the DOM only, never screenshotted. Screenshots go to the `e2e-signin-needs-stronger` artifact under `pages/`.
 
 `tests/e2e/e2e_signin.py`'s and `e2e_filesharing.py`'s fresh sign-ins on
 people.&lt;domain&gt; use the redirect `https://people.<d>/signin`.
