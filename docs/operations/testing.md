@@ -1005,7 +1005,7 @@ The cases, in this order:
 | `replay_refused` | the same code on two sign-ins in one time step: the second is refused |
 | `window` | the previous step's code (−30 s) accepted, a −90 s one refused |
 | `fresh_one_code` | under `people` = `e2e-otp` the Hub's `fresh_auth` carries `pc_method=totp`; Keycloak asks for the password, then the code, in one authentication (`LOGIN` `pc_methods` `password,totp`) → `pc_fresh=totp` with `pwd` in `amr`; that proof sets pat's password; a password-only fresh proof → `403` |
-| `add_replace_rename_remove` | the Sign-in page's popups with real Keycloak and a virtual key: **+ Add**, **Replace** (`CONFIGURE_TOTP:<id>`: the new code works, the old one is refused), rename (`404` for a passkey id), **Remove** (`delete_credential:<id>`, whose re-authentication never offers a code alone) |
+| `add_replace_rename_remove` | the Sign-in page's popups with real Keycloak and a virtual key: **+ Add** ("Sign out other sessions" unticked, on the page and after the manual-key re-render), **Replace** (`CONFIGURE_TOTP:<id>`: the box ticked, submitted ticked; the new code works, the old one is refused), rename (`404` for a passkey id), **Remove** (`delete_credential:<id>`, whose re-authentication never offers a code alone) |
 | `fourth_refused` | at 3 the page offers no "+ Add"; a hand-made fourth is refused |
 | `history_method_entries` | exactly one added / replaced / removed entry per change (none from `LOGIN` events) |
 | `root_impersonating_pat` | root (his security key from `./portcullis invite root`, then the start route with a fresh security-key proof) signed in as pat: `echo-otp` shows the impersonation's needs page (no step-up), and a hand-made `CONFIGURE_TOTP` is refused ("Not while you are signed in as pat."), nothing stored |
@@ -2034,10 +2034,20 @@ PRs, so a major never holds the auto-mergeable updates back. Core covers:
 
 - the compose images (Postgres and Valkey majors are proposed but held for a
   human: they need the guided data upgrade)
-- every Go service's Dockerfile, plus nodeadm's, the SNR patch's,
-  mail-fake's and group-gate's, in one PR, so the golang builder moves
-  everywhere at once
+- every Dockerfile (the Go services', nodeadm's, the SNR patch's,
+  mail-fake's, pyhelper's, group-gate's and the forwarder's) in one entry.
+  The golang and rust builders have their own group, `builders`, with no
+  update-type filter: a digest-only bump (same tag, new digest) is none of
+  patch, minor or major, so a filtered group never takes it and it would
+  arrive as one PR per directory, which CI's one-golang-builder /
+  one-rust-builder check refuses. With the group, a builder bump moves every
+  Dockerfile in one PR
 - every Go module
+- every Rust crate's `Cargo.lock` (group-gate, its fuzz workspace
+  `group-gate/fuzz`, the forwarder) in one group, so the fuzz lock moves with
+  group-gate's (`rust-hardening.sh locks`). The entry updates indirect
+  dependencies too (`dependency-type: all`): in the fuzz workspace,
+  group-gate's own dependencies are only lockfile entries
 - the GitHub Actions
 - the e2e Python requirements
 
@@ -2053,6 +2063,12 @@ fails.
 
 Image constants in the CLI and inline images in workflows are not covered by
 Dependabot. They are still checked by the pin-enforcement step.
+
+Dependabot can't regenerate the chart's image list
+(`charts/portcullis/images.yaml` and `images.json`, written by
+`scripts/gen-images-yaml.py` from `docker-compose.yml`). A compose bump of
+an image the chart lists, a digest-only one included, fails unit-tests
+("images.yaml is stale") and needs a hand PR that runs the generator.
 
 #### Auto-merge
 
