@@ -2034,10 +2034,18 @@ PRs, so a major never holds the auto-mergeable updates back. Core covers:
 
 - the compose images (Postgres and Valkey majors are proposed but held for a
   human: they need the guided data upgrade)
-- every Go service's Dockerfile, plus nodeadm's, the SNR patch's,
-  mail-fake's and group-gate's, in one PR, so the golang builder moves
-  everywhere at once
+- every Dockerfile (the Go services', nodeadm's, the SNR patch's,
+  mail-fake's, pyhelper's, group-gate's and the forwarder's) in one entry.
+  The golang and rust builders have their own group, `builders`, with no
+  update-type filter: a digest-only bump (same tag, new digest) is none of
+  patch, minor or major, so a filtered group never takes it and it would
+  arrive as one PR per directory, which CI's one-golang-builder /
+  one-rust-builder check refuses. With the group, a builder bump moves every
+  Dockerfile in one PR
 - every Go module
+- every Rust crate's `Cargo.lock` (group-gate, its fuzz workspace
+  `group-gate/fuzz`, the forwarder) in one group, so the fuzz lock moves with
+  group-gate's (`rust-hardening.sh locks`)
 - the GitHub Actions
 - the e2e Python requirements
 
@@ -2053,6 +2061,12 @@ fails.
 
 Image constants in the CLI and inline images in workflows are not covered by
 Dependabot. They are still checked by the pin-enforcement step.
+
+Dependabot can't regenerate the chart's image list
+(`charts/portcullis/images.yaml` and `images.json`, written by
+`scripts/gen-images-yaml.py` from `docker-compose.yml`). A compose bump of
+an image the chart lists fails unit-tests ("images.yaml is stale") and needs
+a hand PR that runs the generator.
 
 #### Auto-merge
 
