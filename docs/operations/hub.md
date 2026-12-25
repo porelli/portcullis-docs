@@ -1383,6 +1383,17 @@ DNS panel, built from the domain's [DNS plan](../setup/dns.md#record-sets)
   zone-wide and can't be undone from Portcullis. Audited
   `domain.dnssec_enable`. There is never a button to turn signing off
   ([why](../setup/dns.md#dnssec)).
+- **A subdomain signs its parent zone.** When the added domain isn't its
+  own zone (for example `team-a.example.org` under the main domain
+  `example.org`), the panel says so next to the button: "Turning on signing
+  for team-a.example.org signs the whole zone example.org, not only
+  team-a.example.org. That is your main domain's zone: example.org is signed
+  too." The confirmation then has a checkbox, "I confirm turning on DNSSEC
+  signing for the whole zone example.org.", and **Turn on signing** stays
+  off until you tick it. The server refuses the request unless it names that
+  zone, so the old UI, a script or the AI can't sign it by accident (the
+  AI's request is confirmed by you in the browser). The audit entry's detail
+  says `zone=example.org`. Adding a domain never signs anything.
 
 The **main domain** has a read-only panel above the table: the same rows,
 CAA and DNSSEC state, built from public lookups only (the Hub never holds the
