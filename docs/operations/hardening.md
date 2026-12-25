@@ -2453,6 +2453,15 @@ long-running domains service and the Hub never hold them.
 (`DOMAINS_MAIN_ACME_ACCOUNT_URI`), for the domains service's read-only plan of
 the main domain. It holds no credentials.
 
+`secrets/domains/relax/` holds a pending ACME flip's settle point
+(`acme-relax.env`, 0644: three timestamps, no secret), written by
+`./portcullis` only. Every `init` / `up` / `upgrade` / `restore` creates the
+directory (0750, the operator, group 10004); its parents stay 0700, so only
+the operator and root reach it on the host. Compose bind-mounts the directory
+(never the file) read-only into domains at `/run/portcullis/domains/relax`
+(`:Z` under SELinux); the service only reads it, for the main domain's relaxed
+CAA window. Backups, restores and the Kubernetes Secret sync skip it.
+
 ### Credentials at rest
 
 Everything the service stores (credentials, ACME account, per-domain state,
@@ -2538,7 +2547,8 @@ no overlap with the proxy or auth subnets, and equal to the existing
 - **Image.** Built locally from core's `domains/`, uid/gid 10004, `no-new-privileges`
 - **Root filesystem.** Read-write (Go runtime, lego's cache)
 - **Volumes.** `domains_data` read-write; `secrets/domains/` read-only (age key,
-  API secret group 10001, endpoint certs group 10004/0)
+  API secret group 10001, endpoint certs group 10004/0); `secrets/domains/relax/`
+  read-only (the flip's settle point)
 - **Caps.** All dropped
 - **Network.** Three isolated networks as above
 - **Limits.** 512 MB memory, 1024 pids

@@ -74,7 +74,7 @@ Browser workarounds for staging certs: start Chrome with
    about 11 minutes), at most 15 minutes per run, and at least until 1.1.1.1
    and 8.8.8.8 show the CA-only form. Then it stops Traefik, clears
    `acme.json` and starts Traefik again. The settle point is saved before
-   the first write (`secrets/domains/acme-relax.env`), so a rerun waits for
+   the first write (`secrets/domains/relax/acme-relax.env`), so a rerun waits for
    the old pin's TTL too; it is deleted only once a flip has finished (a
    re-pin in between only moves it later). If the relax fails or hasn't settled, `config
    apply` stops **without** clearing `acme.json` (Traefik runs on) and exits
