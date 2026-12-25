@@ -1940,8 +1940,7 @@ or a log line.
   Keycloak. A domain that isn't a valid hostname gets `form-action 'self'`
   only. The pages have no script and no style attribute, and they keep
   `Referrer-Policy: no-referrer`. Their only image is the favicon, inlined
-  as a `data:` SVG with no `<style>` (WebKit applies the page's
-  `style-src 'self'` inside it). The 429 "too many attempts" answer stays
+  as a `data:` SVG. The 429 "too many attempts" answer stays
   plain text. The stylesheets and fonts come from `/invite/_assets/`, a fixed
   list of five files (the shared tokens and base CSS, the fonts CSS and its
   two fonts). Any other name is a 404. The files answer with
