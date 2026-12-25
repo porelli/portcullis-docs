@@ -1932,6 +1932,23 @@ or a log line.
 - **Re-invites.** A re-invite of a user who already has keys adds one more
   (spare). `./portcullis invite <user> --replace-keys` (lost or stolen key)
   deletes the user's WebAuthn credentials and sessions first.
+- **The pages and their CSP.** The link page and its refusals (404, 403, 503)
+  carry `default-src 'none'; style-src 'self'; font-src 'self'; img-src data:;
+  form-action 'self' https://auth.<domain>; base-uri 'none'; frame-ancestors
+  'none'`. `https://auth.<domain>` is there because browsers check
+  `form-action` on the redirects after the form's POST, which go on to
+  Keycloak. A domain that isn't a valid hostname gets `form-action 'self'`
+  only. The pages have no script and no style attribute, and they keep
+  `Referrer-Policy: no-referrer`. Their only image is the favicon, inlined
+  as a `data:` SVG. The 429 "too many attempts" answer stays
+  plain text. The stylesheets and fonts come from `/invite/_assets/`, a fixed
+  list of five files (the shared tokens and base CSS, the fonts CSS and its
+  two fonts). Any other name is a 404. The files answer with
+  `Referrer-Policy: no-referrer` too: the fonts CSS fetches the fonts under
+  its own policy, not the page's, so without it a font request would carry
+  the stylesheet's address as `Referer`. That route never counts against the
+  rate limit or reads a token, and it answers while an address is rate
+  limited.
 
 ### Service accounts and public routers
 

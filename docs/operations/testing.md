@@ -520,6 +520,25 @@ reports that probe as an assertion too). The `e2e` job runs both variants after 
 tests (users `e2e-spare`, `e2e-lost`). Dialogs are answered like a user
 pressing OK (the default value).
 
+Two more runs follow (`.github/ci/e2e-invite-pages.sh`, each with its own
+throwaway user and link):
+
+- `--engine webkit` (user `e2e-webkit`) proves the `form-action` redirect
+  chain in WebKit. WebKit has no virtual authenticator, so the run stops
+  once it has opened the link, clicked `#invite-continue` and reached
+  Keycloak's passkey registration page (`#registerWebAuthn` on
+  `https://auth.<domain>/`) with no CSP or `form-action` console message.
+- `--pages` (user `e2e-pages`) is the invite page matrix: the landing and an
+  unknown-token 404, in Chromium and WebKit, at 390 and 1440 px, in dark and
+  light, opened with GET only (the link is never used). Screenshots go to
+  `e2e-gate-pages` under `pages/`. It opens one page a second: Traefik's
+  `rate-limit-auth` (10 a second, burst 20) covers the whole `/invite/`
+  router, the asset files included.
+
+Every run checks that each `/invite/_assets/` request has no `Referer`,
+answers 200 and has no token in its URL. The script prints no link and
+writes no trace or HAR file.
+
 After the browser tests, the job enables the **monitoring profile** and checks:
 
 - all monitoring services become healthy, and every Prometheus target is up
