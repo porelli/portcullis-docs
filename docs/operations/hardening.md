@@ -1942,7 +1942,10 @@ or a log line.
   `Referrer-Policy: no-referrer`. The 429 "too many attempts" answer stays
   plain text. The stylesheets and fonts come from `/invite/_assets/`, a fixed
   list of five files (the shared tokens and base CSS, the fonts CSS and its
-  two fonts). Any other name is a 404. That route never counts against the
+  two fonts). Any other name is a 404. The files answer with
+  `Referrer-Policy: no-referrer` too: the fonts CSS fetches the fonts under
+  its own policy, not the page's, so without it a font request would carry
+  the stylesheet's address as `Referer`. That route never counts against the
   rate limit or reads a token, and it answers while an address is rate
   limited.
 
