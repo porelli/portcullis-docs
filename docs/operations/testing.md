@@ -1587,7 +1587,7 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
 - **scenarios** (`tests/e2e/e2e_ha.py`; single-scenario reruns with
   `scenarios`): `ha_db_upgrade` (core's PostgreSQL 17 → 18 on
   CloudNativePG: the init phase starts the main cluster on CNPG's 17.7
-  `system-trixie` image through `images.json`; a plain `up` with the
+  `system-trixie` image through `kube-images.json`; a plain `up` with the
   checkout's 18 keeps the Cluster on 17; `db upgrade` refused with
   nothing changed while a server is in maintenance — nodeadm's hold — and
   while one is cordoned; a forced failure — a `regproc` column
@@ -2076,11 +2076,16 @@ fails.
 Image constants in the CLI and inline images in workflows are not covered by
 Dependabot. They are still checked by the pin-enforcement step.
 
-Dependabot can't regenerate the chart's image list
-(`charts/portcullis/images.yaml` and `images.json`, written by
-`scripts/gen-images-yaml.py` from `docker-compose.yml`). A compose bump of
-an image the chart lists, a digest-only one included, fails unit-tests
-("images.yaml is stale") and needs a hand PR that runs the generator.
+The Kubernetes chart keeps no copy of compose's image pins. The CLI reads
+them from `docker-compose.yml` each time it renders the chart
+(`kube_image_pins` in `scripts/lib/kube_install.sh`), so a Dependabot
+compose bump moves the chart with it and needs no hand PR. The only pins of
+the chart's own are in `charts/portcullis/kube-images.json`: CloudNativePG's
+PostgreSQL image and the descheduler, which have no compose service.
+Dependabot doesn't track that file, so bump it by hand. CI checks the map:
+`tests/test_cli.sh` holds its shapes and refusals, and `tests/k8s_parity.py`
+(`check_chart_images`) checks that it lists exactly the compose services
+plus `kube-images.json`, and that every image a chart pod runs comes from it.
 
 #### Auto-merge
 
