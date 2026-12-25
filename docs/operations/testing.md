@@ -531,7 +531,9 @@ throwaway user and link):
 - `--pages` (user `e2e-pages`) is the invite page matrix: the landing and an
   unknown-token 404, in Chromium and WebKit, at 390 and 1440 px, in dark and
   light, opened with GET only (the link is never used). Screenshots go to
-  `e2e-gate-pages` under `pages/`.
+  `e2e-gate-pages` under `pages/`. It opens one page a second: Traefik's
+  `rate-limit-auth` (10 a second, burst 20) covers the whole `/invite/`
+  router, the asset files included.
 
 Every run checks that each `/invite/_assets/` request has no `Referer`,
 answers 200 and has no token in its URL. The script prints no link and
