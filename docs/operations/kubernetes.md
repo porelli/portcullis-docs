@@ -237,7 +237,13 @@ release and runs the usual steps: Vault, PKI, Keycloak, OIDC clients and
 the Hub. Last, it installs **`portcullis-kube-check.timer`**, which
 refreshes the cluster check every 6 hours ([Day to day](#day-to-day)).
 
-**Images.** With `PORTCULLIS_KUBE_IMAGES=registry` (the default) every
+**Images.** The chart takes its third-party images from
+`docker-compose.yml`, read when the chart is rendered, so compose is their
+one source. Only CloudNativePG's PostgreSQL image and the descheduler, which
+have no compose service, are pinned in `charts/portcullis/kube-images.json`.
+A ref that isn't fully qualified and pinned `tag@sha256` stops `up` with
+the service's name, and nothing is deployed. There is never a fallback to a
+floating tag. With `PORTCULLIS_KUBE_IMAGES=registry` (the default) every
 image is resolved to a digest before anything is deployed, and the release
 runs by digest. Core's own images (`group-gate`, `enroll`, `domains`,
 `mcp-gate`, `wg`) come from `ghcr.io/porelli/portcullis-<service>`, because

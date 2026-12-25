@@ -286,7 +286,7 @@ Updates a running installation after `git pull`:
 6. Restarts services whose bind-mounted config files changed (see [`up`](#up) for the list).
 7. Runs `keycloak configure` and `oidc register`.
 8. Pins the main domain's CAA to Traefik's ACME account, as [`up`](#up) does.
-9. **A new PostgreSQL major** in `docker-compose.yml` (read against the data's own major before anything changes): asks "upgrade it now?" and runs [`db upgrade`](#db-upgrade) at the end; declined (or no terminal without `--yes`), postgres stays on its old major, pinned, until `./portcullis db upgrade`. `--skip-backup` is refused then. On Kubernetes the same for `charts/portcullis/images.json`'s CloudNativePG image: the release keeps the Cluster's running image until `db upgrade` (the chart refuses any other major).
+9. **A new PostgreSQL major** in `docker-compose.yml` (read against the data's own major before anything changes): asks "upgrade it now?" and runs [`db upgrade`](#db-upgrade) at the end; declined (or no terminal without `--yes`), postgres stays on its old major, pinned, until `./portcullis db upgrade`. `--skip-backup` is refused then. On Kubernetes the same for `charts/portcullis/kube-images.json`'s CloudNativePG image: the release keeps the Cluster's running image until `db upgrade` (the chart refuses any other major).
 
 | Option | Meaning |
 |--------|---------|
@@ -299,7 +299,7 @@ Updates a running installation after `git pull`:
 portcullis db status
 ```
 
-Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgrade that stopped part-way, the major `docker-compose.yml` runs, and the pin (`.portcullis-db-pin.yml`) that keeps postgres on its old major until it is upgraded. Kubernetes: the data's major as CloudNativePG records it (`pgDataImageInfo`) and its phase, the major `charts/portcullis/images.json` runs, the Cluster's image, a pending upgrade and one under way.
+Core's PostgreSQL: the data's major (read by the Hub from `PG_VERSION`), an upgrade that stopped part-way, the major `docker-compose.yml` runs, and the pin (`.portcullis-db-pin.yml`) that keeps postgres on its old major until it is upgraded. Kubernetes: the data's major as CloudNativePG records it (`pgDataImageInfo`) and its phase, the major `charts/portcullis/kube-images.json` runs, the Cluster's image, a pending upgrade and one under way.
 
 ### db upgrade
 
@@ -309,7 +309,7 @@ portcullis db upgrade [--yes] [--no-data-check] [--resume]
 
 Upgrades core's PostgreSQL to `docker-compose.yml`'s major ([contracts §13.19](../guides/integration-contracts.md), "Core databases"): Keycloak stopped (**sign-in is down** until the end), a full backup and its dump's trial restore into a throwaway old-major server, PostgreSQL stopped, `pg_upgrade` in the Hub's pinned helper (as the apps' upgrades; `pg_amcheck` before and after), PostgreSQL and Keycloak started and checked, `keycloak configure`, the old cluster's files removed. Any failure rolls back: the helper's own undo before the new server started, otherwise the volume recreated on the old major and the dump restored; the backup is kept.
 
-**Kubernetes (CloudNativePG, high availability included)** upgrades to `charts/portcullis/images.json`'s major with CloudNativePG's own in-place upgrade (`pg_upgrade --link` in its `<primary>-major-upgrade` Job; the replicas are re-cloned after). In order:
+**Kubernetes (CloudNativePG, high availability included)** upgrades to `charts/portcullis/kube-images.json`'s major with CloudNativePG's own in-place upgrade (`pg_upgrade --link` in its `<primary>-major-upgrade` Job; the replicas are re-cloned after). In order:
 
 1. In HA, nodeadm's **database-upgrade hold** (its op lock, recorded: no drain, maintenance window, cordon, label change or node removal until it ends; a revocation is never held up). nodeadm refuses it while a revocation is under way or a certificate still waits to be revoked, a node is being removed, or a node is in a maintenance window. The descheduler is paused.
 2. **Refused, with nothing changed**, unless: the Cluster is healthy with every instance ready and the primary its target, no upgrade is under way, the new image is the same CloudNativePG flavour and repository as the running one, no extension besides `plpgsql` is installed, the primary's volume has 256 MiB + 10 % of the data free, the archive (when on) is archiving, and CloudNativePG's operator runs its pinned image. In HA also: every main server Ready, as many instances as the chart wants, each on a Ready, schedulable, non-small server at the primary site (servers only, one per server), and enough such servers for every re-clone.
