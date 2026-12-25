@@ -1665,7 +1665,7 @@ itself:
   middleware.
 
 Routers with **no** forwardAuth middleware (`keycloak`, `keycloak-resources`,
-`lldap` (redirect only), `enroll-invite`, and in the app overlays `headscale`,
+`lldap` (redirect only), `enroll-invite`, `enroll-invite-assets`, and in the app overlays `headscale`,
 `netbird-*`, `docs`) do not strip client-sent `X-Forwarded-Attr-*`. Their
 backends must never trust those headers (none of them reads them).
 
@@ -1895,8 +1895,10 @@ or a log line.
 
 ### Setup links (enroll)
 
-`enroll-invite` (`enroll.<domain>/invite/*`) is the only router on
-`enroll.<domain>`, without forward-auth; every other path there gets Traefik's
+`enroll-invite` (`enroll.<domain>/invite/*`, `rate-limit-auth`: 10 a second,
+burst 20 per address) and `enroll-invite-assets` (the five static files below,
+exact paths, the general `rate-limit`: 50 a second, burst 100) are the only
+routers on `enroll.<domain>`, without forward-auth; every other path there gets Traefik's
 
 404. enroll's certificate actions are only on its internal listener
 (`enroll:8444`, the invite bearer), which Traefik never routes.
@@ -1948,7 +1950,9 @@ or a log line.
   its own policy, not the page's, so without it a font request would carry
   the stylesheet's address as `Referer`. That route never counts against the
   rate limit or reads a token, and it answers while an address is rate
-  limited.
+  limited. In Traefik the five files have their own router on the general
+  rate limit, so a person reloading the page a few times in a second still
+  gets the styles; the pages themselves keep `rate-limit-auth`.
 
 ### Service accounts and public routers
 
