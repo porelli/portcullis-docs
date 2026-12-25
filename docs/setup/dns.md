@@ -464,7 +464,11 @@ step that is left:
 - Main domain: `./portcullis dns setup --dnssec` (Cloudflare only; with other
   providers it prints the steps).
 - Added domain: **Turn on DNSSEC signing** in the Hub's DNS panel, or the
-  doctor's one-click fix, both behind a confirmation naming the zone.
+  doctor's one-click fix, both behind a confirmation naming the zone. An
+  added subdomain (e.g. `team-a.<main domain>`) is in its parent's zone, often
+  your main domain's: turning signing on for it signs that whole zone, so the
+  Hub asks you to tick a checkbox naming the zone, and the domains service
+  refuses a request that doesn't name it.
 - Through its API only Cloudflare can sign. A `403` means the token lacks
   Zone > DNS Settings > Edit. Route 53 signing needs a KMS key and stays
   manual (the plan reads the DS values when the IAM policy allows
