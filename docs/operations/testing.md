@@ -527,7 +527,11 @@ throwaway user and link):
   chain in WebKit. WebKit has no virtual authenticator, so the run stops
   once it has opened the link, clicked `#invite-continue` and reached
   Keycloak's passkey registration page (`#registerWebAuthn` on
-  `https://auth.<domain>/`) with no CSP or `form-action` console message.
+  `https://auth.<domain>/`). No console message on the way may mention
+  `form-action`, and no message from an enroll page may mention the
+  Content Security Policy. Keycloak's pages have their own CSP, which
+  refuses one of Keycloak's inline stylesheets in WebKit; the run counts
+  those messages but doesn't fail on them.
 - `--pages` (user `e2e-pages`) is the invite page matrix: the landing and an
   unknown-token 404, in Chromium and WebKit, at 390 and 1440 px, in dark and
   light, opened with GET only (the link is never used). Screenshots go to
