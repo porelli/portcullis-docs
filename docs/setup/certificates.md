@@ -173,7 +173,7 @@ In Safari, a page of such an app can still make a core page answer 421 on the
 same connection.
 
 **Certificate requests follow the switches.** All core routers (`auth`,
-`hub`, `people`, the portal, `enroll-invite`, `traefik`, `directory`,
+`hub`, `people`, the portal, `enroll-invite`, `enroll-invite-assets`, `traefik`, `directory`,
 `metrics`, `mcp`) always use `default`: core pages always offer an optional
 certificate, and a browser without one shows nothing. For apps, the Hub picks
 the tier from the app's

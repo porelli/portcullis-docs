@@ -13,7 +13,7 @@ ports, header trust, the VPN service and worker servers.
 | Logins | Phishing, password reuse | WebAuthn (FIDO2) passkeys and YubiKey certificates (PIV). Both are bound to the origin or the TLS handshake. Per-app [templates](auth-policies.md) can require them. Browser certificates are files and can be copied, so they score like a synced passkey (2.5) and never count as a YubiKey certificate |
 | User identity | A user changes their own LLDAP email to someone else's | Identity is the immutable username everywhere; email is never used to authorise or link accounts |
 | Identity headers (`X-Forwarded-User`, certificate headers) | Spoofed by an internet client | Traefik deletes client-supplied `X-Forwarded-*` and cert headers on the entrypoint, and forward-auth replaces the identity headers |
-| Attribute headers (`X-Forwarded-Attr-*`) | Spoofed by an internet client or by routers without forwardAuth | Client copies stripped by `authResponseHeadersRegex: ^X-Forwarded-Attr-` on every forwardAuth middleware (Traefik can't delete headers by prefix in a headers middleware). Routers without forwardAuth (keycloak, enroll-invite, headscale, netbird, docs) don't strip them; backends there must not trust them |
+| Attribute headers (`X-Forwarded-Attr-*`) | Spoofed by an internet client or by routers without forwardAuth | Client copies stripped by `authResponseHeadersRegex: ^X-Forwarded-Attr-` on every forwardAuth middleware (Traefik can't delete headers by prefix in a headers middleware). Routers without forwardAuth (keycloak, enroll-invite, enroll-invite-assets, headscale, netbird, docs) don't strip them; backends there must not trust them |
 | Identity headers | Spoofed by another container on `portcullis-proxy` | Header-auth apps trust only Traefik's fixed IP (`PORTCULLIS_TRAEFIK_IP`). Keycloak trusts proxy headers only from Traefik's fixed IP on the internal `portcullis-auth` network |
 | Hub (runs compose, so it is effectively host root) | Reached without passing forward-auth | Hub: requires `lldap_admin` and the `X-Portcullis-Proxy-Secret` header. People listener (`people.<domain>`): any signed-in user (group-gate-map.conf `people=*`), per-request permission checks |
 | Docker API | A compromised Traefik or Hub takes over the host | No service mounts the socket except two socket proxies with per-client allow-lists |
@@ -1898,9 +1898,8 @@ or a log line.
 `enroll-invite` (`enroll.<domain>/invite/*`, `rate-limit-auth`: 10 a second,
 burst 20 per address) and `enroll-invite-assets` (the five static files below,
 exact paths, the general `rate-limit`: 50 a second, burst 100) are the only
-routers on `enroll.<domain>`, without forward-auth; every other path there gets Traefik's
-
-404. enroll's certificate actions are only on its internal listener
+routers on `enroll.<domain>`, without forward-auth; every other path there
+gets Traefik's 404. enroll's certificate actions are only on its internal listener
 (`enroll:8444`, the invite bearer), which Traefik never routes.
 
 - **The token** is 256 bit, stored as SHA-256, single use, bound to one LLDAP
