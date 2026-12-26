@@ -3544,7 +3544,10 @@ Each source is a git repository with one directory per app (`manifest.yaml` +
       `state.yaml` and the clone's `.git/config` show the URL without it, and
       it never appears on a command line or in the Hub log. It is kept in
       `<data>/source-credentials/<name>.json` (readable by the Hub only) and
-      given to git for the source's host only, at the clone and every sync.
+      given to git for the source's host only, at the clone and every sync,
+      through a copy in a private file that is deleted as soon as git ends,
+      also when the clone fails: it is never in git's environment or on any
+      command line, and git's output is scrubbed before it is logged.
       Removing the source deletes it. **To change the token**, add the source
       again with the same name and URL and the new credential: the Hub checks
       it against the repository (`git ls-remote`) and replaces the stored one;
