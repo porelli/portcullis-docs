@@ -2038,6 +2038,11 @@ Every MCP request goes through core's `mcp-gate`
   `X-Portcullis-MCP-Secret` (`secrets/mcp-gate/hub-secret`, compared in
   constant time), and no Traefik router targets the port (core CI checks it).
   The Hub trusts the gate's identity headers only on that listener.
+- **Pagination cursors.** The Hub's MCP (`hub.<domain>/mcp`,
+  `people.<domain>/mcp`) accepts only cursors it issued. It never pages a
+  list, so it issues none, and refuses any list request that carries a
+  cursor as invalid params before its MCP library reads the cursor
+  ([contracts §15.10](../guides/integration-contracts.md#1510-the-portcullis-mcp)).
 - **Files.** The gate files in `hub_data` are 0640, group 10001; at start the
   Hub sets every other file in its data directory that has a group or other
   bit to 0600 (the policy, portal and attribute files keep 0644 without write
