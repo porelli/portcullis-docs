@@ -10,9 +10,12 @@ membership of `lldap_admin`.
 
 ## Navigation
 
-The Hub has nine tabs under the shared navigation (Portal · Hub · People ·
-Sign-in, with "Signed in as &lt;your username&gt;" and **Sign out** on the right;
-see [Signing out](#signing-out)), in this order:
+The header shows "Hub · &lt;your domain&gt;" with the container engine
+(Docker, Podman or Kubernetes: green when the Hub verified it, amber with
+"Not verified" otherwise) and, on the right, the user menu with your
+username and **Sign out** (see [Signing out](#signing-out)). The Hub has
+nine sections, in this order, followed by the **Sites** links (Portal ·
+Hub · People · Sign-in, the same set on `people.<domain>`):
 
 - **Apps**: installed apps and their instances; **+ Add app** opens the
   [Marketplace](#marketplace) in its place
@@ -31,9 +34,10 @@ see [Signing out](#signing-out)), in this order:
 - **Settings**: [server-wide settings](#server-settings), in eight sections
 - **Audit**: [operation and access audit](#audit-log)
 
-People and groups are on `people.<domain>`, through the shared navigation's
-**People** link. On a wide screen the sections are in a sidebar on the left;
-on a narrow screen (a phone) the menu button opens them in a drawer.
+People and groups are on `people.<domain>`, through the **People** link
+under Sites. On a wide screen the sections and Sites are in a sidebar on the
+left; on a narrow screen (a phone) the menu button opens them in a drawer,
+which ends with who is signed in and **Sign out**.
 
 **Deep links.** Every view has its own address under `https://hub.<domain>`,
 so a link or a bookmark opens it directly:
@@ -58,9 +62,10 @@ addresses above. An unknown path shows the not-found page.
 
 ### Signing out
 
-**Sign out** is at the right of the shared bar on every Portcullis page:
-the portal at `https://<domain>/`, the Hub, `people.<domain>` and the
-Sign-in page. It signs out everything in this browser:
+**Sign out** is on every Portcullis page: in the user menu at the top right
+of the Hub, `people.<domain>`, the Sign-in page and the VPN page (and at
+the end of the drawer on a phone), and in the shared bar of the portal at
+`https://<domain>/`. It signs out everything in this browser:
 
 - your Portcullis sign-in (the Keycloak session), so the next app you open
   asks you to sign in again;
@@ -75,9 +80,11 @@ Apps with their own sign-in, such as Nextcloud or Gitea, keep you signed in
 until their own session ends or they check with Portcullis again. Sign out
 of those in the app itself.
 
-While you are [signed in as someone else](auth-policies.md#signing-in-as-someone-else), Sign out also
-ends that: on the people pages it stops it first, and on the portal it
-opens the Stop page.
+While you are [signed in as someone else](auth-policies.md#signing-in-as-someone-else), Sign out
+(**Stop and sign out** on the Hub, people and VPN pages) ends that too: on the people pages it stops it
+first, and on the Hub, the VPN page and the portal it opens the Stop page on
+`people.<domain>`. While it runs, the Hub's and the VPN page's banner also
+say since when and until when (in your browser's time zone).
 
 Sign out works only as the button on a Portcullis page. A link to
 `https://auth.<domain>/oauth2/sign_out` (from another site, an old
