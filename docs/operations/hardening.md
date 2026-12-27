@@ -292,7 +292,7 @@ CI fails if any of these is missing.
 | enroll | 10002:10002 (`USER` in Dockerfile) | read-only | — | `enroll healthcheck` | Image `portcullis-enroll`: static Rust musl binary in a `scratch` image, `/usr/local/bin/enroll` and nothing else (no shell, no `wget`, no libraries), `ENTRYPOINT ["enroll"]`, `PATH=/usr/local/bin`, no image `HEALTHCHECK`: compose and the chart run `/usr/local/bin/enroll healthcheck` (`GET 127.0.0.1:8443/healthz`, 3 s), and nothing but `enroll …` is ever exec'd into it (`./portcullis invite` runs `enroll invite …`). CI checks the image holds only the binary (root-owned, not writable by 10002, static, NX stack, full RELRO) and no test hook ([Testing → `enroll-rust`](testing.md#unit-tests-no-containers)). Its crate passes cargo-deny and the security lints, and its release build keeps overflow checks on (`overflow-checks = true`, `panic = "unwind"`): an overflow is a caught panic, answered 500 `internal error` with the connection closed, never a wrapped value. Each listener reads a request head within 10 s, holds at most 1024 open connections and closes a keep-alive connection idle for 60 s. Reads `secrets/enroll/` via group 10002. Generates browser certificates' keys in memory, answers the `.p12` and its password once to the Hub, clears them and never stores or logs them |
 | dns-tool (profile `tools`) | 10004:10004 | read-only | — | none (one-shot) | Image `portcullis-domains` (entrypoint `domains dns`, built if missing, never pulled). Only `./portcullis dns …` starts it (`docker compose run --rm --no-deps -T`); the image's health check is disabled for it. Network `domains-egress` only; no volumes, no `environment`, no `env_file`, no ports, no Traefik labels; `mem_limit` 128m, `pids_limit` 64. The provider credentials arrive as JSON on stdin ([The dns tool](#the-dns-tool)) |
 | mcp-gate | 10005:10005 + group 10001 | read-only (`tmpfs /tmp`) | — | `mcp-gate healthcheck` | Image `portcullis-mcp-gate`, built from `mcp-gate/` (Go, the official MCP Go SDK; pinned base images). No Docker access, no LLDAP or Keycloak admin credentials. Reads `hub_data` read-only (the gate files), writes `mcp_gate_data` (the access log). `mem_limit` 1g (`GOMEMLIMIT` 900MiB; the gate caps one person's requests in flight and the memory request bodies hold, [contracts §15.9](../guides/integration-contracts.md#159-rate-limits-and-all-my-apps); results and aggregate refreshes aren't budgeted, so many people at once can still exhaust it and the container restarts, one person can't), `pids_limit` 256 |
-| wg (profile `wg`) | 10006:10006 + group 10007 (`group_add`) | read-only | — | `wg healthcheck` | Image `portcullis-wg`, built from `wg/` (Go; wireguard-go and the gVisor netstack: userspace WireGuard). **No `cap_add`, `devices`, `sysctls`, `/dev/net/tun`, `privileged`, `network_mode` or engine socket, on any runtime** (CI's VPN wiring check and the no-`NET_ADMIN` / `SYS_ADMIN` lint). The internet-exposed service, so never the Hub's group 10001 and no `hub_data`: reads `vpn_doc` read-only (group 10007), writes `wg_data` (`status.json`), reads `secrets/wg/people.key` read-only. The link role adds group 10009 (`link_doc` read-only), the read-only `link.key`, `link-tls.key`, `link-tls.crt` and `certs/node-ca.crt`, and the networks `portcullis-link` and `portcullis-link-data`. `mem_limit` 128m, `pids_limit` 128. See [VPN](#vpn-wg-the-edge-and-gateways) and [Multiple servers](#multiple-servers) |
+| wg (profile `wg`) | 10006:10006 + group 10007 (`group_add`) | read-only | — | `wg healthcheck` | Image `portcullis-wg`, built from `wg/`: a static Rust musl binary in a `scratch` image, `/wg` and `/data` (`10006:10001`, 2750) and nothing else (no shell; only `/wg <subcommand>` is ever exec'd into it). Userspace WireGuard: the noise layer of GotaTun (`gotatun` 0.11.0, ring) and smoltcp. CI checks the image built with BuildKit and buildah (only those two paths, the binary root-owned, static, NX stack, full RELRO) and the running container's user, groups, read-only root, capabilities, namespaces, limits and mounts. Its crates pass cargo-deny, its code the security lints, its remote-input parsers are fuzzed ([Testing → Rust hardening](testing.md#rust-hardening)), and overflow checks stay on in release builds; a panic is caught and counted (`wg_panics_total{task}`). **No `cap_add`, `devices`, `sysctls`, `/dev/net/tun`, `privileged`, `network_mode` or engine socket, on any runtime** (CI's VPN wiring check and the no-`NET_ADMIN` / `SYS_ADMIN` lint). The internet-exposed service, so never the Hub's group 10001 and no `hub_data`: reads `vpn_doc` read-only (group 10007), writes `wg_data` (`status.json`), reads `secrets/wg/people.key` read-only. The link role adds group 10009 (`link_doc` read-only), the read-only `link.key`, `link-tls.key`, `link-tls.crt` and `certs/node-ca.crt`, and the networks `portcullis-link` and `portcullis-link-data`. `mem_limit` 128m, `pids_limit` 128. See [VPN](#vpn-wg-the-edge-and-gateways) and [Multiple servers](#multiple-servers) |
 | relays (primary, one compose project per instance placed on a worker) | 65534:65534 | read-only | — | `portcullis-relay healthcheck` (image) | Image `ghcr.io/porelli/portcullis-relay` (`RELAY_IMAGE` → `HUB_RELAY_IMAGE`, a digest or `:edge`). Started by the Hub, one per routed service, carrying exactly the labels the service would carry on the primary. `mem_limit` 64m, `pids_limit` 64. Networks `portcullis-proxy` and `portcullis-link-data` only; its token lives in the relay project's env file (0600). See [Relays](#relays-and-the-cookie-rule) |
 | agent (worker only) | 10008:10008 + group 10001 | read-only (`tmpfs /tmp`) | — | `portcullis-agent healthcheck` (image) | Image `ghcr.io/porelli/portcullis-agent` (`AGENT_IMAGE`). No published port: it serves only inside its own userspace WireGuard tunnel. Networks `socket-proxy-agent` (internal) and `worker-egress`; joins the worker's `portcullis-proxy` itself. Mounts `worker-data/` at the same host path, and **read-only** at their host paths the checkout, the engine's data root and every folder root (it refuses to start without them). `mem_limit` 256m, `pids_limit` 256. Under SELinux `label=disable` ([below](#the-agent)) |
 | socket-proxy-agent (worker only) | root | read-only (`tmpfs /run`) | `SYS_CHROOT` | `/_ping` | `socket-proxy-hub`'s service byte for byte; `label=disable` under SELinux, as it mounts the engine socket |
@@ -2134,6 +2134,25 @@ sessions and other people's never. Filling a provider therefore takes at
 least 8 different people. `.env` sets them: `PORTCULLIS_VPN_EDGE_MAX_PER_PROVIDER`,
 `_MAX_PER_USER`, `_MAX_PER_CLIENT`, `_PRESSURE_PERCENT`, `_PRESSURE_IDLE`
 (`wg` refuses to start unless per client ≤ per person ≤ per provider).
+Within the per-person cap, one person holds at most half of it through any one
+provider, the built-in VPN included (64 at the defaults, never less than the
+per-client cap): a hostile gateway can't use up a person's connections for the
+others.
+
+**Memory.** `wg` keeps its 128 MiB limit by refusing rather than growing: an
+OOM kill would drop every connection of every role. Each role has its own
+bounds (edge: 2,816 session slots and 2,048 connections waiting for their
+header, each with a reserve per provider; people: 256 TCP connections per
+tunnel address within a fixed buffer budget, the resolver 256 UDP queries in
+flight and 32 per source address; link: about 3,072 streams, and one agent
+metrics gather at a time), and a process-wide governor
+refuses new connections when the three roles are saturated together, never
+taking away a role's own floor. A refusal looks like the role's own limit and
+is counted (`wg_governor_refused_total{role}`,
+[Monitoring](monitoring.md#what-is-scraped)). The kernel's socket queues are
+not part of the governor's budget: peers that keep writing into streams nothing
+reads can still drive the container to its limit, and the engine restarts it.
+The figures are in core's `wg/PORTING.md`.
 
 **Gateways.** A wired provider's ingress service (its gateway) joins
 `portcullis-vpn` at its slot address through the Hub's override, and gets
@@ -2230,8 +2249,9 @@ networks:
 
 A refusal is a `403`; over a stream cap it is `503` (busy: 256 control and
 8192 data streams in all, and per server 32 control and 1024 data, so one
-worker holding its streams open can't starve the others); a failed dial into
-the tunnel is `502`. Each is counted in
+worker holding its streams open can't starve the others); `wg`'s memory bounds
+stop it at about 3,072 streams in all, past which a dial fails; a failed dial
+into the tunnel is `502`. Each is counted in
 `wg_link_connect_rejected_total{path,reason}`. Once one direction of a stream
 ends, link gives the other 5 s, then closes both. Only an agent's
 `portcullis_agent_*` metrics pass into Prometheus (job `link`); job `wg`

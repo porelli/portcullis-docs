@@ -22,9 +22,9 @@ be used at once. The interfaces are in
 
 ## The model
 
-Core's **`wg` service** (one Go binary, userspace WireGuard on a gVisor
-network stack: no capabilities, no TUN device, no kernel module) has two VPN
-roles:
+Core's **`wg` service** (one static Rust binary, userspace WireGuard with its
+own userspace network stack: no capabilities, no TUN device, no kernel module)
+has two VPN roles:
 
 - **The edge** (the VPN edge): every VPN's traffic to Portcullis goes through it. Each
   wired marketplace provider has its own TCP port on the edge, and the
@@ -347,8 +347,10 @@ until the next refresh: it fails closed, never open. Open connections also
 end after 12 hours, and after 1 hour without traffic.
 
 The edge also caps connections: 1024 per provider, 128 per person across
-their devices, 32 per client address; under pressure it closes the heaviest
-person's idle sessions first ([hardening](hardening.md#vpn-wg-the-edge-and-gateways)).
+their devices (at most 64 of them through any one provider), 32 per client
+address; under pressure it closes the heaviest person's idle sessions first.
+The `wg` service also bounds its memory and refuses new connections past a
+bound ([hardening](hardening.md#vpn-wg-the-edge-and-gateways)).
 
 ## DNS caveats
 
