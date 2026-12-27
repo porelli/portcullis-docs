@@ -50,7 +50,7 @@ when it is unwired.
 
 `./portcullis mail enable` wires the default `stalwart` app for you. To wire
 another installed mail app (the Marketplace marks them "Mail server"), open
-its **Mail** tab in the Hub (`#apps/<id>/mail`, or the list on Settings →
+its **Mail** tab in the Hub (`/apps/instance/?id=<id>&tab=mail`, or the list on Settings →
 Mail). The tab shows the warning, what the provider reports (name, version,
 checks), and why wiring is refused right now, if it is. Type the instance
 id, click **Make this the mail server**, and sign in again with your
