@@ -8417,7 +8417,11 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 - it has no group or other write bit;
 - its size is at most the document's cap.
 
-Then it decodes strictly: unknown, duplicate, missing or null keys and trailing data are refused. A refused file is treated as missing.
+Then it decodes strictly: unknown, duplicate, missing or null keys and trailing data are refused. A refused file is treated as missing. JSON whitespace (space, tab, `\n`, `\r`) after the document's value is insignificant and accepted; it counts toward the size cap. Trailing data is any non-whitespace byte after the value.
+
+**Reader error ids.** A document that doesn't parse fails with `unknown_key`, `duplicate_key`, `missing_key`, `null_key`, `trailing_data`, `too_large` or `bad_version`. Every time field, in every document, fails as `bad_time`. A status value fault fails as `bad_<leaf key>` (shared leaf names share an id, e.g. `bad_kind`, `bad_state`), and the `checks` list as `bad_check_set`. The vectors in core `hostcare/testdata/contract/` hold the full list.
+
+Every "≤ N characters" bound in §21 counts Unicode scalar values, not bytes.
 
 **Status is world-readable** (`0644`) because it carries nothing secret by construction:
 
@@ -8588,7 +8592,7 @@ Cap: **64 KiB** (all carriers; nodeadm's body cap). Pretty-printing is not used.
 | `reboot.last` | `null` \| `{"at", "by": "hostcare" \| "other", "result": "pending" \| "healthy" \| "unhealthy", "detail" ≤ 200}` |
 | `reboot.request` | `null` \| `{"id", "kind", "state": "accepted" \| "done" \| "refused" \| "expired", "text" ≤ 200}` |
 | `checks[]` | exactly these ids, each once, in this order: `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`, `failed_units`, `os_eol`, `reboot_pending`, `updates_tool`; `severity` ∈ `ok` `note` `warning` `critical`; `text` ≤ 200; `value` number or `null` |
-| `kernel.groups` | ≤ 50 (newest `last_at` kept; the count of dropped groups in `dropped`); `category` ∈ `io_error` `fs_readonly` `oom_kill` `machine_check` `segfault`; `subject` ≤ 64; `container_id` 64 hex or `null`; `sample` ≤ 200 characters, printable ASCII only, every hex run of 8+ digits (with or without `0x`) replaced by `…` (no kernel addresses) |
+| `kernel.groups` | ≤ 50 (newest `last_at` kept; the count of dropped groups in `dropped`); `category` ∈ `io_error` `fs_readonly` `oom_kill` `machine_check` `segfault`; `subject` ≤ 64; `container_id` 64 hex or `null`; `sample` ≤ 200 characters, printable ASCII (0x20–0x7E) plus `…` (U+2026, the redaction mark) only, every hex run of 8+ digits (with or without `0x`) replaced by `…` (no kernel addresses) |
 | `fixes[]` | at most one entry per id `old_kernels`, `package_cache`; `result` ∈ `ok` `failed` `skipped` |
 | `maintenance` | kubernetes only, else `null`: `{"state": "none" \| "wanted" \| "granted" \| "refused", "until": …\|null, "why" ≤ 200\|null}` |
 
