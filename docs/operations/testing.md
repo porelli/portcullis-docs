@@ -438,11 +438,12 @@ the internal PKI) and verifies:
   answers 200 without a session.
 - **CLI.** `./portcullis status`.
 - **Backup round-trip.** It runs, in order:
+    - A seeded instance backup in `hub_data`'s `backups/` (`.github/ci/build-and-test-app-backups.sh`): `backup --with-app-backups` must hold it (`app_backups: true`), then `./portcullis backup` must leave it out, keep the mail provider's archive and the Hub's own state, say so in one line and in `MANIFEST.json` (`app_backups: false`, `name`).
     - `./portcullis backup` with nothing stopped, then `backup verify --local`. A deliberately damaged backup must fail verification.
     - `status --textfile`.
-    - `backup --offsite` twice to a local restic repository. The second run must be incremental, and retention must collapse same-day snapshots under `keep-daily`.
+    - `backup --offsite` twice to a local restic repository. The second run must be incremental, and retention must collapse same-day snapshots under `keep-daily`. Every kept core snapshot must have its instance-backups snapshot (tag `portcullis-app-backups`, path `/app-backups.tar`, paired by `backup=<name>`).
     - `backup verify` (off-host). A wrong `BACKUP_PASSWORD` must fail, and neither the root token nor the `.env` secrets may appear in the encrypted repository.
-    - **Restore into a fresh stack.** Containers, volumes, `.env`, `secrets/`, `certs/` and local backups are all deleted, as on a new host. Then `restore --yes --from-offsite` must bring back an active Vault, the Keycloak realm, the forward-auth client and the LLDAP user.
+    - **Restore into a fresh stack.** Containers, volumes, `.env`, `secrets/`, `certs/` and local backups are all deleted, as on a new host. Then `restore --yes --from-offsite` must bring back an active Vault, the Keycloak realm, the forward-auth client and the LLDAP user, and the seeded instance backup from its own snapshot (owner `10001`, mode `0600`).
 
 The step **"Test the VPN service"** (`.github/ci/build-and-test-vpn-service.sh`) runs `./portcullis vpn init` on Docker and checks:
 
