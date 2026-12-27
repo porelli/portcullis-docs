@@ -6923,6 +6923,20 @@ The agent serves **`https://<tunnel ip>:7443/v1`** (control, mTLS) and **`<tunne
 - **Data** (`:7000`). Accepted only from `10.214.0.1`. The first line is the preamble `{"instance","service","port"}` (≤ 1 KiB, within 5 s); it is accepted only for a routed service of a bundled, enabled project whose model routes that service on that port (a `traefik.http.services.*.loadbalancer.server.port` label). The agent then dials the container's address on the worker's `portcullis-proxy` and splices. Anything else closes the connection. WireGuard alone protects data; there is no TLS on the data path.
 - **Version skew.** The Hub accepts an agent of the same major version whose minor version is the Hub's or one less. Any other agent: every lifecycle call `409` `server_agent_incompatible` (doctor Problem); an agent one minor behind is doctor Info `server_agent_outdated`. An unreadable `/v1/info` is a failed poll.
 
+**NEW (host care)** (§21): routes in the agent's `ExtraRoutes` (ready, `hub.control` only):
+
+| Route | Body | Answer |
+|---|---|---|
+| `PUT /v1/hostcare/settings` | §21.3 doc (≤ 4 KiB) | `204`; `409` "host care is off on this server" when `worker-data/hostcare/` is missing |
+| `PUT /v1/hostcare/request` | §21.4 doc (≤ 1 KiB) | the same |
+| `PUT /v1/hostcare/running-ops` | §21.5 doc (≤ 64 KiB) | the same |
+| `GET /v1/hostcare/status` | — | `200` the status bytes (≤ 64 KiB, decoded strictly by the Hub); `204` no status file |
+
+- The agent re-validates each document with the same rules (the shared vectors). It writes each one atomically, `0640` `10008:10001`.
+- It exports §21.10's families from the status file on `GET /v1/metrics`.
+- An agent's catch-all `404` "not found" on these routes means "older than the Hub" (doctor Info, the section shows "this server's agent is older than the Hub").
+- The Hub pushes `running-ops` on every poll (30 s) to every ready worker whose last status said host care is on, and `settings` / `request` when an admin acts.
+
 ### 17.5 Identity: `pki_node`, join codes, enrolment, renewal
 
 - **`pki_node`** is a Vault PKI mount with its **own self-signed root** (CN `<domain> Node CA`, TTL `PKI_TTL_ROOT`), never signed by `pki` and never signing into it. Its certificate is exported as `certs/node-ca.crt` and is **never** in `ca-chain.crt`, `ca-chain-yubikey.crt`, Keycloak's truststore or any Traefik or group-gate file: a node certificate can never sign anyone in, and a person's certificate can never act as a node. Core CI checks that a `node-worker` certificate with its chain fails Traefik's `protected-any` and `default` handshakes and Keycloak's X.509 sign-in. Roles (all `key_type=ec`, `key_bits=256`, `allow_ip_sans=false`, `no_store=false`, `not_before_duration=30s`):
@@ -6984,6 +6998,7 @@ The agent serves **`https://<tunnel ip>:7443/v1`** (control, mTLS) and **`<tunne
 - **`agent`**: `user: "10008:10008"`, `group_add: ["10001"]`, read-only, `cap_drop: ALL`, `no-new-privileges`, mem 256m, pids 256, tmpfs `/tmp`; `./worker-data` mounted at `${PORTCULLIS_WORKER_DATA}`; env `AGENT_DATA`, `AGENT_ENGINE=tcp://socket-proxy-agent:2375`, `AGENT_BIND_ROOTS`, `AGENT_RUNTIME`; networks `socket-proxy-agent` and `worker-egress`. Its own userspace WireGuard client: the one peer is link at the join code's endpoint, AllowedIPs `10.214.0.1/32`, keepalive 25 s, MTU 1380.
 - **`portcullis-proxy` on the worker.** At enrolment (`PUT /v1/network`, the primary's `PORTCULLIS_PROXY_SUBNET`, `PORTCULLIS_PROXY_IP_RANGE` and `PORTCULLIS_TRAEFIK_IP`) and at every start, the agent creates the worker's `portcullis-proxy` network and connects **itself** at `PORTCULLIS_TRAEFIK_IP`. The only peer at that address on a worker is the agent, so header-auth templates trust it unchanged (§2 `PORTCULLIS_TRAEFIK_SOURCE`).
 - **What is per server:** ports (two instances may use the same host port on different servers; the collision check compares instances of one server), Local networks and `lan_only` (§14.7; the doctor reads the agent's port binds), shared folders (a folder records its server, only folders on the instance's server can be bound, the fixer runs through the agent), folder roots, runtime facts for the override (rootless, SELinux, the unprivileged port start: the target server's, from `/v1/info`), the rootless compatibility gate (§11.10) and image architecture.
+- **NEW (host care)** (§21): `./portcullis host …` is allowed on a worker (`worker_role_guard`). `worker-data/hostcare/` belongs to host care.
 
 ## 18. SSH access and the CLI — NEW (SSH, CLI login)
 
@@ -8022,7 +8037,7 @@ A Portcullis install on Kubernetes (§6 "On Kubernetes") of **3 or more nodes** 
 Two listeners, in the namespace `portcullis-nodeadm`:
 
 - **Internal** `https://nodeadm.portcullis-nodeadm.svc:8443/v1`: TLS 1.3, served with nodeadm's `node-nodeadm` certificate (SAN `nodeadm.portcullis-nodeadm.svc`, which both clients verify against the `pki_node` CA, §17.5), with a required client certificate from the `pki_node` CA. **`hub.control`** may call every internal route; **`frontdoor.control`** only `GET /v1/cluster` (read-only, for node and Traefik readiness); any other client `403`. The NetworkPolicies admit only the Hub pod and the `frontdoor` pod (§20.1 "Network flows").
-- **Public** paths behind Traefik, `https://<main domain>/node/…`, router **`portcullis-node`**: `Host(<main domain>)` and exactly the nine paths `/node/join.sh`, `/node/nodeagent-amd64`, `/node/nodeagent-arm64`, `/node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew`, `/node/v1/renew/confirm` and `/node/v1/cut-list` (priority 10300, `websecure` and `vpnsecure`, Traefik's `default` TLS options (no `tls.options`), `rate-limit@file`), whose backend is the edge ExternalName Service `portcullis-node` (owner core) pointing at `nodeadm.portcullis-nodeadm.svc.cluster.local:8080`, nodeadm's plain-HTTP listener, which admits only Traefik pods (in HA `namespaceSelector: portcullis-ingress` + `podSelector: app.kubernetes.io/name=traefik`). **Rate limits** on `POST /node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew` and `/node/v1/renew/confirm`, in nodeadm itself and before any work (beside Traefik's `rate-limit@file`): per source (the rightmost `X-Forwarded-For` entry, which Traefik sets, else the peer) 1 request/s with a burst of 10, and globally 20/s with a burst of 60; beyond either, `429` `{"error": "too many requests: retry in a minute"}` (no `kind`). The `GET`s aren't limited.
+- **Public** paths behind Traefik, `https://<main domain>/node/…`, router **`portcullis-node`**: `Host(<main domain>)` and exactly the fourteen paths `/node/join.sh`, `/node/nodeagent-amd64`, `/node/nodeagent-arm64`, `/node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew`, `/node/v1/renew/confirm`, `/node/v1/cut-list` and, **NEW (host care)**, `/node/hostcare-amd64`, `/node/hostcare-arm64`, `/node/v1/hostcare`, `/node/v1/hostcare/status` and `/node/v1/hostcare/maintenance` (**user ruling 2026-12-27:** the growth from 9 to 14 public paths is accepted as listed. Any further path needs the user again.) (priority 10300, `websecure` and `vpnsecure`, Traefik's `default` TLS options (no `tls.options`), `rate-limit@file`), whose backend is the edge ExternalName Service `portcullis-node` (owner core) pointing at `nodeadm.portcullis-nodeadm.svc.cluster.local:8080`, nodeadm's plain-HTTP listener, which admits only Traefik pods (in HA `namespaceSelector: portcullis-ingress` + `podSelector: app.kubernetes.io/name=traefik`). **Rate limits** on `POST /node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew` and `/node/v1/renew/confirm`, in nodeadm itself and before any work (beside Traefik's `rate-limit@file`): per source (the rightmost `X-Forwarded-For` entry, which Traefik sets, else the peer) 1 request/s with a burst of 10, and globally 20/s with a burst of 60; beyond either, `429` `{"error": "too many requests: retry in a minute"}` (no `kind`). The `GET`s aren't limited.
 - **Metrics** on `:9105` (Prometheus only): `portcullis_node_ready{node}`, `portcullis_quorum_voters{system,state}`, `portcullis_volume_robustness{volume}`, `portcullis_pg_sync_standbys`, `portcullis_fencing_ready{node}` and `portcullis_failover_total{kind}`. Prometheus gets no cluster-scoped right.
 
 **Bodies** are JSON, decoded strictly both ways (unknown fields, trailing data, a missing field refuse it; ≤ 64 KiB, else `413`). Errors are `{"error": "<text, ≤ 200 characters>", "kind": "<kind>"}`; `kind` is present only where a caller branches on it. Never a token, a secret, a CSR or a key in an error or a log line: at most a token's id. Request/response pairs for every route and every kind: `nodeadm_api_vectors.json` (core `nodeadm/testdata/`, byte-copied to Hub `internal/nodeadm/testdata/`).
@@ -8054,6 +8069,15 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 | `POST /v1/holds/db-upgrade` | `{"on": bool}` | **NEW** (database upgrades, plan 4 part B; §13.19 "Core databases on Kubernetes"): the database-upgrade hold — the operation lock as a recorded hold, for `./portcullis db upgrade`'s CloudNativePG major upgrade, through the Hub (`hub ha db-hold on|off`, `POST /host/ha/db-hold`, audited `ha.db_upgrade_hold`). **On**, under the operation lock: `409` `revocation_pending` while a revocation is under way (`ops`) or a certificate still waits to be revoked (`pending_revokes`) — revocation first; `409` `being_removed` while a node is being removed; `409` `maintenance_on` while a node's maintenance window holds; else `nodeadm-state` `db_hold` = `{since, until = now + 2 h}` (on again while held: `since` kept, `until` moved — the CLI renews it every 20 min). `200` `{"on": true, "since", "until"}`. **While it holds** (`until` in the future) maintenance on, drain, cordon, labels and the cooperative removal answer `409` `db_upgrade` ("a database upgrade holds the cluster until <until>: no <operation> meanwhile"); maintenance **off**, uncordon and a **revoke** are never refused by it. **Off**: `db_hold` removed, `200` `{"on": false}` (nothing to end is `200` too); past `until` it counts for nothing. Strict body (an unknown field `400`). |
 | `DELETE /v1/nodes/{id}?mode=cooperative` | — | `204` after: the node drained (else `409` `quorum_minimum` / `replica_minimum` as for a drain), Longhorn's replicas evicted, the etcd member removed (a server, through a surviving server's nodeagent `POST /v1/etcd/remove-member`, §20.4), the node object deleted, the `node-cluster` certificate revoked through enroll. The Hub then calls the node's `POST /v1/k3s/uninstall` (§20.4) |
 | `DELETE /v1/nodes/{id}?mode=revoke` | — | `204` once the revocation is **done**. A revoke is a **resumable op** recorded in `nodeadm-state` (`ops.<id>`), with **`steps_version`** (**7** for the steps below, **NEW**: `pg_switchover` after `server_rotated`, then `lh_evict` (core Task 36 ruling R36-18: when the target is Ready, Longhorn is asked to evict it — `evictionRequested`, `allowScheduling: false` — and nodeadm waits at most 3 min for its replicas and the volumes attached there to leave, then goes on, recording `lh_evict` done / "evict timed out: …" / skipped; its start and end are persisted and its wait is clamped to what is left of the fixed mesh-cut deadline `started + revokeMeshMax`: revocation deadlines are never extended by storage work, R36-18b-amended); an op recorded under another version restarts from `marked`, every step being idempotent). The security steps come first and never wait for etcd **nor for another node operation**: `marked` and `tokens_deleted` run **at once in the revoke request** (under nodeadm's state lock only, never behind the operation lock a drain, a removal or another revoke's token apply holds for minutes; core final review I1), and again, idempotently, in the op: `created` → `marked` (the record `removed`, its serial cleared, the `node-cluster` certificate revoked: the node's signed requests are refused from here on) → `tokens_deleted` (the bootstrap token Secrets of the op's recorded ids **and the node's current ones**: a join between the record and the mark added one; a join that created its token after a racing revoke's delete re-reads the mark and deletes it, giving nothing out) → `server_rotated` (the server token, §20.4; k3s derives the node credential from it, so there is no separate agent token to rotate) → `applied` (the new token on the **Ready** surviving servers, one at a time, each restarted with it and Ready before the next; agents hold no shared token; the revoked node and removed records are skipped). **etcd's quorum before every restart and before the cut** (**NEW**, Task 33b ruling A, VM run 46508865403: two restarts 11 s apart, then the cut of the revoked server — still an etcd member — and the API lost quorum, SNR rebooted both survivors): before each of these restarts (`applied` and `applied2`) and before the mesh cut below, **every Ready surviving server's API server must answer `GET /readyz/etcd` with `ok`** (at least one: none Ready is never ready; an answer needs etcd's quorum), asked on its mesh address with nodeadm's own ServiceAccount (RBAC: the non-resource URL `/readyz/etcd`, `get`, nothing else); only that positive answer counts (an error, a timeout or another answer is not ready). **A NotReady survivor is skipped** (**NEW**, Task 33b final review I2 ruling: gate on the Ready survivors plus quorum, so one dead survivor can't stall a revoke's etcd removal; if wrong, a restart while a non-Ready survivor is also down): its restart is deferred to `applied2`, the op records it (`quorum_deferred`: `<name>: NotReady: skipped by the etcd quorum gate; its k3s token restart is deferred to applied2`) and, until `applied2`, the snapshot's `errors` says `the revocation of <id> deferred <that>` (the Hub shows the snapshot's `errors` as the HA page's and `ha status`' warnings). Each wait has its own budget (3 min, polled every 2 s) and, until the node is cut, never runs past `revokeMeshMax`; an expired wait fails the step (`waiting for etcd's quorum before <restart or cut>: not ready: <server>: <why>`, retried). **At `revokeMeshMax` the cut is made anyway**, never skipped: nodeadm logs it as an ERROR and records it on the op (`mesh_cut_forced`: when, and which servers weren't ready). A revoke therefore never trades quorum for speed; it may take longer, bounded by the cap. **The Postgres primary moved off the target first** (**NEW**, Task 33b ruling, VM run 46558194034: the primary on the server being revoked stopped writes 6 min until CNPG failed over; moving it also stops writes landing on a node no longer trusted): as the op's own step **`pg_switchover`**, after the security steps (`marked`, `tokens_deleted`, `server_rotated`: revocation never waits on Postgres — security review of the first form, which ran before the op was even recorded) and before the disruptive ones (`applied`'s restarts, the mesh cut, `node_deleted`, `etcd_removed`), when the Cluster's `currentPrimary` runs on the target, nodeadm asks CNPG for its switchover (the Cluster's `status.targetPrimary`, RBAC: `clusters/status` `patch` on `portcullis-pg` in `cnpg-system`) to a Running, Ready instance on another node labelled `cnpg.io/instanceRole=replica` and not fenced (the first by name), **only from a settled Cluster** (**NEW**, Task 33b final review I1 ruling: switchover only from a settled cluster, never overriding CNPG — costs a skipped switchover if wrong): `status.targetPrimary` equal to `currentPrimary` and `status.phase` `Cluster in healthy state`, else nothing is patched (`skipped: … the Cluster isn't settled`). The patch is the one `kubectl cnpg promote` sends in CNPG 1.30 (`targetPrimary`, `targetPrimaryTimestamp` in RFC 3339 with microseconds, `phase` `Switchover in progress`, `phaseReason` `Switching over to <name>`, the `Ready` condition `False` / `ClusterIsNotReady`, the other conditions kept) with the read's `metadata.resourceVersion` as its precondition: a Cluster changed in between answers `409` and the switchover is skipped, never retried. When CNPG is already moving the primary (`targetPrimary` ≠ `currentPrimary`: its own failover, or the switchover nodeadm asked for before a restart) and the target holds either, nodeadm patches nothing and only waits on it (`done: <old> → <new> (CNPG's own switchover, already in flight: waited on, not re-asked)` or `timed_out: …`). It waits **at most 60 s** for it to become the primary, then goes on with the revoke whatever happened. The step's start is persisted first (`pg_switch_started`): a resume at that step spends only what is left of the 60 s, and asks nothing once they are spent. Its 60 s fall **inside** `revokeMeshMax` (ruled: stricter than running it before the op, which made revocation wait on Postgres); the cut is still due at `revokeMeshMax` at the latest, whatever the step. The outcome is logged and recorded on the op (`pg_switchover`): `done: <old> → <new>`, `timed_out: …` or `skipped: …` (no ready standby on another node, or the switchover not accepted); nothing when the target didn't hold the primary or Postgres couldn't be read. **From `applied` on, nodeadm cuts the node off the mesh itself** (Task 33 part B review C1: the Hub may have died with the revoked node, its volumes stuck there): `POST /v1/mesh/revoke` (§20.4) to every surviving node that isn't removed, Ready or not, best effort, its enrolled mesh address and pcmesh key and its recorded pod network (`node_net`, below); never before the token apply (ruling A after VM run 16: the survivors restart there while the revoked server is still an etcd voter), but at the latest 10 min after the op started whatever its step (`revokeMeshMax`, nodeadm's own bound, the Hub's `RevokeMeshMax` aside); the op records `mesh_cut` and the snapshot lists it (§20.2 `mesh_cut`), also while parked for quorum. Then the steps **gated by etcd's quorum** (a healthy majority of the etcd members, counted from the Ready servers): **`out_of_service`** (servers and agents: Task 33 part B review I2, core placement lets the Hub or a stateful app run on a non-small agent at main; VM run 15, ruling A: a revoke deleted the Node with its volumes still attached, so a replicated-tier singleton that ran there — the Hub — could never attach elsewhere. **Never on elapsed time alone** (security review: a revoked machine that SNR didn't reset, or a hostile one, may still write, and detaching its volumes then makes two writers): the op needs **positive evidence, observed by nodeadm itself, continuously for T_fence (150 s)** — the Node NotReady, its Node lease (`kube-node-lease`) present and not renewed within its duration (a **missing lease or Node is not proven**), and, the load-bearing part, the surviving nodes' WireGuard devices, **pcmesh and flannel's `flannel-wg`** (review I3: the pod network, Longhorn's engine-to-replica traffic, rides flannel-wg, whose UDP 51840 is open on every interface: a revoked node could reach the replicas off the mesh). The nodes asked are **every Node but the target that is Ready, whose record and name aren't removed or being revoked, and that carries no `node.kubernetes.io/out-of-service` NoExecute taint** (review I1); each of them must answer: a dead, NotReady or revoked node, or one SNR has already put out of service, is cut off by its own fencing and never blocks another node's revoke, while a Ready node whose nodeagent is silent blocks it, named (`<x>'s nodeagent doesn't answer (the node is Ready: repair its nodeagent, or revoke it)`). Before each poll nodeadm sends the cut again to the nodes it asks. Each asked nodeagent must answer `GET /v1/health` **with** `peers`, `device_peers` and `flannel_peers` (missing or `null` = "no mesh state" / "no flannel-wg state reported", not confirming) and a readable `time`; none may list it in its plan; **no pcmesh device may hold a peer whose allowed IPs cover its mesh address**, nor **the revoked node's enrolled key at all** (a denylist, under any allowed IPs); **no flannel-wg device may hold a peer whose allowed IPs overlap its pod network**; and **no pcmesh device may have seen a handshake since the revoke from a key that isn't a surviving node's enrolled one, no flannel-wg device from a peer that isn't for a surviving node's recorded pod network**. Flannel-wg evidence and cuts go **by pod network, never by key**: flannel makes a new key at every k3s start (found live, VM run 46266654615: a survivor's key changed at its token-apply restart), while a node's pod network never changes. A revoked node whose pod network isn't known is "not proven". Keys are trusted **only as nodeadm enrolled them** (each node's record; the first node's from the CLI's `portcullis-first-node` `mesh_pub`, read on that host with `wg show pcmesh public-key` at adoption, which refuses without it), never as a node reports them: a survivor whose reported `mesh_pub` isn't its enrolled key, or that has none enrolled, is "not proven". "Since the revoke" is any handshake not strictly before the start truncated to the second WireGuard reports, minus `handshakeSkew` (5 s), minus how far that survivor's clock is behind nodeadm's (its health's `time`, review M4: a clock behind makes a later handshake look older); an asked survivor that doesn't answer is missing evidence (fail closed). **An out-of-service taint already on the revoked Node is no evidence** (security review of the review fix round, amending review I1): nodeadm can't tie a taint on a Node object to SNR (the object doesn't prove who wrote it), so the full proof runs whatever taints the Node carries. A survivor carrying that taint is still left out of the nodes asked (it is fenced: its pods are gone). **Every value a revoke's mesh cut and proof use comes from nodeadm's own records, never from the revoked node's Node** (its kubelet's to write): the mesh address from its enrolled record (the first node's from the CLI's `portcullis-first-node` `mesh_ip`), its pcmesh key as enrolled, and its pod network from **`node_net`**, recorded once in `nodeadm-state` the first time nodeadm sees the node Ready after its enrolment (its `spec.podCIDR` then, set by the controller manager and immutable; /20 or narrower), never updated from the Node afterwards, refused while it overlaps another node's record, dropped by a new enrolment under the name. Collisions are judged **only against nodeadm's records** (the enrolled records, `portcullis-first-node`, `node_net`): another node's Node object is its node's to write, so a claim there of the revoked node's address or key is logged and never vetoes a cut or a record (a revoke can't be denied that way). A value that is another node's by those records (a mesh address, pcmesh key or overlapping pod network) is never sent (an overlapping or unknown pod network goes as `null`, a shared mesh address or key stops the cut) and is a reason (not proven): a revoke can never drop a survivor's peer. A Node that isn't there at all is never tainted (nothing to force-detach through it; nodeadm deletes the Node only at `node_deleted`, after this step). It polls for at most T_fence + 1 min (never answering at once: the cut is nodeadm's own, so a survivor's plan that still lists the node is just one more poll); without the evidence it parks with **`409` `cutoff_pending`** `waiting for <id> to be cut off: <what is missing>; nodeadm cuts it off the mesh itself and finishes the revoke once it is proven cut off: power the machine off (or cut its network) if it still runs`, retried, the Node and its volumes kept. **The operator's way out is to power the machine off (or cut its network)**; nodeadm then sees the evidence and finishes on its own (`node revoke <id>` again only to watch it); there is deliberately no flag that skips the wait. The Hub accepts `cutoff_pending` like a parked revoke, never confirmed, and lists `revoked; waiting for <id> to be cut off: …`; its cluster tick asks again **in the background** (**NEW**, HA follow-ups 7, the M3 follow-up: one re-ask per node at a time; the tick waits at most 10 s for its answer, then goes on), so a re-ask nodeadm holds while it proves the cut off never holds up the tick's other nodes, the mesh plans or the round trips. With the evidence, it puts `node.kubernetes.io/out-of-service=nodeshutdown:NoExecute` on the Node — Kubernetes' non-graceful shutdown: its pods are deleted and its volumes force-detached — and waits ≤ 5 min until no VolumeAttachment names the node; otherwise the step fails naming the volumes and is retried, the Node kept. So **a revoke (a server's or an agent's) takes about 2.5 min longer** (a dead or reset machine: T_fence of evidence, then the detach). Admission (`portcullis-removed-nodes`) lets nodeadm's ServiceAccount put exactly that taint, only on a node it lists removed, never lift it, and change no other taint but its own `portcullis.io/small` and `nodeadm.portcullis/unlabelled`; nodeadm reads VolumeAttachments (`list`) and Node leases (`get` in `kube-node-lease`) only. The policy's binding denies when its params are missing (`parameterNotFoundAction: Deny`), and it matches nodeadm too: **without the `portcullis-removed-nodes` ConfigMap nodeadm's own Node writes (labels, taints, cordon) are refused** as well as every node identity's (fail closed; the CLI's `portcullis-kube-params.timer` keeps the ConfigMap; review M9)) → `node_deleted` → `published` (`portcullis-cluster-addresses` lists it `removed`) → `etcd_removed` (a server: a surviving server's nodeagent `POST /v1/etcd/remove-member`, §20.4). Then, **for a server only**, the server token is rotated **a second time**, after its etcd member is gone (until then it was a member and could still read the cluster's data): `server_rotated2`; an agent's revoke skips it (its token rotates once). Then `applied2` (the current token on **every** surviving server, waiting resumably until each down one is Ready) → `done`, which refuses to finish unless every required rotation is recorded. **Without quorum** the op **parks** at `applied` and the revoke answers `409` `quorum_minimum` with the text `removing <id> would leave etcd <h> healthy of <m> members: parked; security steps done; the server stays an etcd member until quorum returns; a compromised server needs rotate-ca` (vector "revoke: etcd without quorum" in `nodeadm_api_vectors.json`); the snapshot's `errors` says `the revocation of <id> is parked before its Node and etcd member are removed: <reason>`, and the Lease holder's reconcile resumes the op once quorum is back. The op runs on a fenced background context, never the request's: a closed connection answers `503` `the revocation of <id> goes on in the background: retry to see it finish`. Each new token is generated and persisted in the op **before** its rotation; a resumed rotation first asks the supervisor (the new token answers `200`: already in effect), else rotates again with the same token; `nodeadm-k3s-token` is updated only after new `200` / old `401`. Losing the Lease stops the op between steps; nothing more is written. A snapshot error says `node <id> was removed but registered again (its kubelet still runs): revoke it again and reinstall that machine` when a revoked node's kubelet registers it again |
+
+**NEW (host care)** (§21): internal routes (`hub.control`):
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /v1/hostcare` | — | `{"v": 1, "enabled": bool, "settings": <§21.3>\|null, "nodes_off": [ids], "nodes": [{"node", "reported_at", "status": <raw status>}]}` |
+| `PUT /v1/hostcare` | `{"enabled", "settings", "nodes_off"}` (all three) | `204`; persisted in `nodeadm-state` key `hostcare` |
+| `POST /v1/hostcare/requests` | `{"node", "request": <§21.4>}` | `204`; `404` `unknown_node` |
+| `PUT /v1/hostcare/running-ops` | §21.5 doc | `204` (memory only: after a nodeadm restart nodes read `null`, which counts as running) |
 
 **The snapshot** (`GET /v1/cluster`; the Hub's `nodeadm.Snapshot`, the same JSON; the N−1 input, §20.7; `cpu_m` in millicores, bytes as integers, times RFC 3339 UTC):
 
@@ -8104,6 +8128,22 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 
 **The signed join request.** Traefik picks TLS options per SNI host (§5), so no client certificate can be required on one path of the main domain; the join request proves the `node-cluster` key instead: headers `Portcullis-Node-Cert` (the certificate, base64 DER), `Portcullis-Node-Time` (RFC 3339, within ±60 s), `Portcullis-Node-Nonce` (16 random bytes, base64url, refused for 5 min after its first use) and `Portcullis-Node-Signature` (base64url ASN.1 ECDSA P-256 SHA-256 by the certificate's key over the canonical JSON `{"server_id", "method", "path", "time", "nonce", "body_sha256"}`: those six keys in that order, string values only (`body_sha256` lowercase hex of the body's sha256), no whitespace, Go `encoding/json` escaping with `SetEscapeHTML(false)`, no trailing newline; `nodeadm_api_vectors.json` fixes the bytes). nodeadm verifies the certificate against the `pki_node` CA, its CN against `server_id`, its serial as the one it signed for that node and not revoked, then the signature. Without a valid one: `403`, and no k3s material.
 
+**NEW (host care)** (§21): public routes (signed requests, "The signed join request" above; the node's own identity only; the id comes only from the verified certificate, never from a body). The `portcullis-node` router gains exactly their paths (above):
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /node/v1/hostcare` | — | `{"v": 1, "enabled": bool, "settings": …\|null, "request": …\|null, "running_ops": …\|null, "op_lock": bool, "node_ready": bool, "hostcare_sha256": {"amd64", "arm64"}}`; `op_lock` is true while nodeadm's operation lock or the DB-upgrade hold is held, a removal is under way, or another node holds a maintenance window |
+| `POST /node/v1/hostcare/status` | §21.6 doc (≤ 64 KiB, its `server` = the signing node, else `403`) | `204` (memory only, newest per node) |
+| `POST /node/v1/hostcare/maintenance` | `{"on": bool}` | on: `200` `{"until", "solo"}`, or `409` with `kind` `db_upgrade`, `being_removed`, `last_server`, `quorum_lost`, `confirm_needed`, `another_window`, `op_running`, `hostcare_off`; off: `204` |
+| `GET /node/hostcare-{arch}` | — | the hostcare binary (`amd64`, `arm64`) |
+
+- **Maintenance on** runs the existing `maintenanceOn` with `confirm: false`. Before that, the new route refuses with:
+    - `another_window` while any other node holds a window;
+    - `op_running` while the Hub's running-ops document is missing, stale or not empty;
+    - `hostcare_off` while host care is off for the node.
+- **Planner's call:** "one node at a time" is new in this route only. nodeadm has no such rule today, and the spec relies on it.
+- **Single-node cluster** (`solo`): no drain and no quorum check, under the operation lock, with `maintMax`. It behaves like a single server, with sign-in down during the reboot.
+
 **nodeadm's rights** (core's chart; the security delta for `hardening.md`):
 
 - ClusterRole: `nodes` `get`, `list`, `watch`, `patch` (labels, taints, unschedulable) and `delete` (revoke); `pods` `list`, `watch`; `pods/eviction` `create`; `persistentvolumeclaims` and `persistentvolumes` `list` (the volumes' node affinity in `required_affinity`); the CNPG, Longhorn and Self Node Remediation status objects `get`, `list`; no right on any admission object (ruling R-ADM, §6).
@@ -8118,8 +8158,11 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 
 ```json
 {"v": 2, "kind": "cluster", "endpoint": "https://<d>/node", "servers": ["<mesh-ip>", …], "server_id", "role": "server"|"agent",
- "class", "site", "ca_sha256", "script_sha256", "agent_sha256": {"amd64", "arm64"}, "mesh_ip", "secret"}
+ "class", "site", "ca_sha256", "script_sha256", "agent_sha256": {"amd64", "arm64"}, "mesh_ip", "secret",
+ "hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}}
 ```
+
+**NEW (host care)** (§21): join code v2 gains `"hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}`. `join.sh` downloads `/node/hostcare-<arch>`, checks it and installs it as `/usr/local/lib/portcullis/hostcare` (`0755` `0:0`). nodeagent's `POST /v1/agent/upgrade` body gains `hostcare_amd64` and `hostcare_arm64` (sha256), and the upgrade replaces the hostcare binary the same way it replaces its own.
 
 at most **4 KiB**. `servers` are the current servers' mesh addresses, `ca_sha256` the sha256 of the `pki_node` CA certificate's DER, `script_sha256` the sha256 of `join.sh`, `agent_sha256` the nodeagent binaries' (64 lowercase hex each), `mesh_ip` the node's own `pcmesh` address, `secret` 32 random bytes in base64url. The code carries **no k3s token**. Single use, valid **15 min** by nodeadm's clock; only the secret's sha256 is stored. The proof is keyed by that sha256 (§20.2), so nodeadm's stored sha256(secret) is secret-equivalent: it lives only in a nodeadm-only Secret, is never logged, returned or audited, and is deleted when the code is used or expires. Decoding is strict (another prefix, `v` other than 2, unknown or duplicate keys). The exact errors (vectors: `joincode_v2_vectors.json`, Hub `internal/servers/testdata/`, byte-copied to core `nodeadm/testdata/`):
 
@@ -8329,3 +8372,492 @@ Every other method is `405`; an unknown or repeated parameter, a bad `from`, `cu
     - `/etc/systemd/logind.conf.d/zz-portcullis-kubelet.conf` (0644): `[Login]` `InhibitDelayMaxSec=90`. The kubelet takes a logind delay inhibitor and its shutdown manager doesn't start while logind allows less than the grace. logind applies drop-ins in file-name order across `/etc`, `/run` and `/usr/lib`, and Ubuntu's `/usr/lib/systemd/logind.conf.d/unattended-upgrades-logind-maxdelay.conf` (30 s) outranks a `90-` or `99-` name, the kubelet's own `99-kubelet.conf` included, so the name sorts last. logind is then reloaded (`systemctl kill -s HUP systemd-logind.service`; a logind that doesn't reload is reported, not refused).
 
   **A crash** (**NEW**, HA follow-ups 7, item 3): after an unclean loss of the Postgres primary's node (power cut, kernel panic, a network partition) CNPG fails over once the node is NotReady. The kubelet's node lease is **20 s**, renewed every 5 s (a quarter of it), and every server's kube-controller-manager runs with **`--kube-controller-manager-arg=node-monitor-grace-period=40s`** (init's flags and nodeadm's join flags; the nodeagent's allowlist takes exactly that value): a lost node is NotReady about 40 s after its last renewal (measured ~60 s before). 20 s was measured too tight: after a 12 s blackout at the agents' 250 ms round trip (`ha_vm_wan_no_flap`) the edge agent's kubelet went over 20 s without renewing (its connection to the API stalls past the blackout) and flapped NotReady. Measured by `ha_vm_pg_primary_crash` (sign-in failures, the writes' gap, no acknowledged commit lost). The fencing proofs don't change: nodeadm's T_fence of continuous evidence and SNR's own timing.
+
+## 21. Host care — NEW (host care)
+
+Opt-in, per server. Spec `portcullis` `docs/superpowers/specs/2026-12-27-host-care-design.md`. One one-shot root binary, **`hostcare`** (core `hostcare/`), does every check, fix and reboot decision. It is never a daemon and never talks to the network. Three carriers install it, start it and move its files:
+
+| Carrier (`carrier`) | Installed by | Runs it | Files in (written by a non-root writer) | Status out |
+|---|---|---|---|---|
+| `primary` (a single server, or a primary with workers) | `./portcullis host enable` | `portcullis-host.timer` → `portcullis-host.service` (`ExecStart=/usr/local/lib/portcullis/hostcare run`: the root-owned copy, never the operator's checkout) | `<root>/hostcare-data/hub/` (the Hub) | `<root>/hostcare-data/host/status.json`, `<root>/monitoring/textfile/host.prom` |
+| `worker` | `./portcullis host enable` on the worker | the same units | `<root>/worker-data/hostcare/` (the worker agent, from the Hub, §17.4) | `<root>/worker-data/hostcare/status.json` (the agent reads it, §17.4) |
+| `kubernetes` | `nodeadm/join.sh`, nodeagent's upgrade, `kube_first_nodeagent` on the install host | `nodeagent` (hourly, and on a request) | `/var/lib/portcullis/nodeagent/hostcare/` (nodeagent, from nodeadm, §20.2) | the same directory (nodeagent posts it to nodeadm) |
+
+`<root>` is `PORTCULLIS_ROOT` of the server's checkout.
+
+### 21.1 Host files
+
+Every path is absolute. Every file `hostcare` writes is written to a temporary name in the same directory (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode set before the rename), fsynced, then renamed. All of this goes through a directory file descriptor opened component by component from `/` with `O_NOFOLLOW|O_DIRECTORY` (`openat` semantics), so a symlink anywhere in the path refuses the write.
+
+| Path | Owner : group, mode | Written by | Read by |
+|---|---|---|---|
+| `/usr/local/lib/portcullis/hostcare` | `0:0` `0755` | the carrier's installer | systemd, nodeagent |
+| `/etc/portcullis-hostcare/config.json` (§21.2) | `0:0` `0644`, dir `0755` | the carrier's installer | `hostcare` |
+| `/var/lib/portcullis-hostcare/` | `0:0` `0700` | `hostcare` | `hostcare` only |
+| `…/state.json` (§21.8) | `0:0` `0600` | `hostcare` | `hostcare` |
+| `…/prior.json` (§21.9) | `0:0` `0600` | `hostcare enable` | `hostcare disable` |
+| `/run/portcullis-hostcare.lock` | `0:0` `0600` | `hostcare` (flock, one run at a time) | — |
+| `<in>/settings.json` (§21.3) | the writer, `0640` | Hub / agent / nodeagent | `hostcare` |
+| `<in>/request.json` (§21.4) | the writer, `0640` | Hub / agent / nodeagent | `hostcare` |
+| `<in>/running-ops.json` (§21.5) | the writer, `0640` | Hub / agent / nodeagent | `hostcare` |
+| `<in>/maintenance.json` (§21.7, kubernetes only) | `0:0` `0600` | nodeagent | `hostcare` |
+| `<out>/status.json` (§21.6) | `0:0` `0644` | `hostcare` | Hub, agent, nodeagent, `./portcullis` |
+| `<root>/monitoring/textfile/host.prom` (§21.10, primary only) | `0:0` `0644` | `hostcare` | the textfile exporter, the Hub |
+
+`<in>` and `<out>`:
+
+- **primary:** `<in>` = `<root>/hostcare-data/hub` (dir owned by the Hub's host uid and gid, `0750`; made by `stack_prepare` with `ct_own 10001:10001`, also while host care is off). `<out>` = `<root>/hostcare-data/host` (`0755`; made operator-owned by `stack_prepare`, chowned `0:0` by `enable`, back to the operator by `disable`).
+- **worker:** `<in>` = `<out>` = `<root>/worker-data/hostcare` (`0750`, `10008:10001`; made by `./portcullis host enable` on the worker, removed by `disable`).
+- **kubernetes:** `<in>` = `<out>` = `/var/lib/portcullis/nodeagent/hostcare` (`0:0` `0700`; made by nodeagent when the cluster setting turns host care on for the node, emptied by `hostcare disable`).
+
+**Reading an input file.** `hostcare` opens it relative to the `<in>` directory descriptor with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`. Then `fstat`. It accepts the file only when:
+
+- it is a regular file;
+- its owner uid is `config.writer_uid`;
+- it has no group or other write bit;
+- its size is at most the document's cap.
+
+Then it decodes strictly: unknown, duplicate, missing or null keys and trailing data are refused. A refused file is treated as missing.
+
+**Status is world-readable** (`0644`) because it carries nothing secret by construction:
+
+- no environment, no tokens, no package-manager output;
+- kernel samples redacted (§21.6 `kernel`).
+
+### 21.2 `config.json` (installer → hostcare)
+
+```json
+{"v": 1, "carrier": "primary", "server": "primary",
+ "holds_core": true,
+ "in_dir": "/srv/portcullis/hostcare-data/hub", "out_dir": "/srv/portcullis/hostcare-data/host",
+ "textfile_dir": "/srv/portcullis/monitoring/textfile",
+ "writer_uid": 10001,
+ "operator": {"user": "pc", "uid": 1000, "gid": 1000, "runtime_dir": "/run/user/1000"},
+ "checkout": "/srv/portcullis", "lock_file": "/srv/portcullis/.portcullis.lock",
+ "runtime": "docker"}
+```
+
+| Key | Rule |
+|---|---|
+| `v` | `1` |
+| `carrier` | `primary` \| `worker` \| `kubernetes` |
+| `server` | primary: `"primary"`; worker: the Hub's server id (`^[a-z][a-z0-9-]{0,30}$`, no trailing `-`, never `primary`); kubernetes: the node name (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) |
+| `holds_core` | `true` for a primary, `false` for a worker, and on kubernetes `true` only on the install host (written by `./portcullis host enable` there) |
+| `in_dir`, `out_dir` | absolute, clean, no `..`, ≤ 256 bytes |
+| `textfile_dir` | primary: absolute; otherwise `null` |
+| `writer_uid` | the host uid that owns input files: primary = `ct_host_id 10001`, worker = `ct_host_id 10008`, kubernetes = `0` |
+| `operator` | required when `holds_core` or `lock_file` is set, else `null`. `runtime_dir` is `null` except under rootless Podman. `user` matches `^[a-z_][a-z0-9_-]{0,31}$`. `uid` and `gid` are ≥ 1 |
+| `checkout` | required when `holds_core`, else `null`. It is the operator's checkout: `hostcare` runs `./portcullis` there **only as the operator** (`runuser`), never as root |
+| `lock_file` | primary and worker: `<root>/.portcullis.lock`; kubernetes install host: the same; other nodes: `null` |
+| `runtime` | `docker` \| `podman` \| `kubernetes` |
+
+Size ≤ 8 KiB. An unreadable or invalid config means `hostcare` exits 5 and does nothing.
+
+### 21.3 Settings (writer → hostcare)
+
+```json
+{"v": 1, "seq": 7, "mode": "C",
+ "window": {"days": ["sun"], "start": "03:00", "minutes": 120},
+ "grace_days": 14, "updates": "security",
+ "written_at": "2026-12-27T10:00:00Z", "actor": "alice"}
+```
+
+| Key | Rule |
+|---|---|
+| `v` | `1` |
+| `seq` | integer 1 … 2^53 − 1 |
+| `mode` | `"A"` (reboot in the window) \| `"B"` (never on its own, remind) \| `"C"` (remind, then reboot in the first window after the grace period) |
+| `window.days` | 1–7 unique values of `mon tue wed thu fri sat sun`, any order (the host sorts them) |
+| `window.start` | `HH:MM`, 00:00–23:59, in the server's time zone (§21.11) |
+| `window.minutes` | integer 60–360 |
+| `grace_days` | integer 1–90 |
+| `updates` | `"security"` \| `"all"` |
+| `written_at` | RFC 3339 UTC (`Z`), seconds precision |
+| `actor` | the LLDAP username of the admin, or `"cli:<operator user>"` for the CLI; ≤ 64 bytes, `^[a-z0-9._-]+$` or `^cli:[a-z_][a-z0-9_-]{0,31}$` |
+
+**Defaults** (the CLI's `enable` without options; also what the Hub's form starts from): mode `C`, window `["sun"]` `03:00` `120`, grace `14`, updates `security`. Cap: 4 KiB.
+
+**Host-side rules:**
+
+- **Newer `seq` only.** A valid file whose `seq` is greater than the last applied `seq` becomes the last good settings, stored in `state.json`.
+- **Not newer.** A valid file whose `seq` is ≤ the last applied one, but whose content differs from the stored settings, is reported as `settings.refused` `{seq, why: "seq_not_newer"}` and not applied.
+- **Invalid.** Kept last good settings, and `settings.refused` gets the reason.
+- **Never any valid settings** (`settings.source` `none`): report only. No reboot, no runtime-package install, no fixes. Distro automatic updates stay as `enable` configured them, security-only.
+- **`enable` writes the initial settings itself**, with source `cli` and seq = last applied + 1. A Hub writing later uses the status's `settings.seq` + 1.
+
+### 21.4 Reboot request (writer → hostcare)
+
+```json
+{"v": 1, "id": "3f9a0c1d2e4b5a69", "kind": "reboot_now", "at": "2026-12-27T10:05:00Z", "actor": "alice"}
+```
+
+| Key | Rule |
+|---|---|
+| `id` | 16 lowercase hex characters |
+| `kind` | `reboot_now` \| `reboot_window` |
+| `at` | RFC 3339 UTC; refused if more than 5 min in the future of the host clock |
+| `actor` | as in §21.3 |
+
+Cap: 1 KiB. The file holds one request, and a new one replaces it. `hostcare` acts once per `id`: `state.json` keeps the last 32 ids.
+
+- **`reboot_now`** stays valid for 6 h after `at`.
+- **`reboot_window`** stays valid until the end of the first window that starts after `at`.
+
+A requested reboot needs no 24 h announcement. Every other safety step still applies: §21.12 steps 2–5, and the hold. Until it runs, expires or is refused, the status's `reboot.request` says which. A request also performs held runtime-package upgrades (§21.12). In mode B, a request is the only way to reboot.
+
+### 21.5 Running operations (writer → hostcare)
+
+```json
+{"v": 1, "written_at": "2026-12-27T10:00:30Z",
+ "ops": [{"op_id": "a1b2c3d4e5f60718", "op": "backup", "key": "grafana-team-a", "started_at": "2026-12-27T09:58:00Z"}]}
+```
+
+| Key | Rule |
+|---|---|
+| `written_at` | RFC 3339 UTC |
+| `ops` | 0–256 entries |
+| `op_id` | 16 lowercase hex |
+| `op` | `^[a-z][a-z0-9_]{0,31}$` |
+| `key` | the Hub's op key (`validOpKey`: an instance id, `_server.<id>`, `_folder.<id>`, `_doctor`, `_mail`, `_updates`, `_usage`, a domain key), or `_nodeadm` (nodeagent only, below); ≤ 128 bytes, printable ASCII without spaces |
+| `started_at` | RFC 3339 UTC |
+
+Cap: 64 KiB.
+
+**Which ops each writer lists:**
+
+- **The Hub** writes every op record with `Running == true`, every 60 s and on every change, to `hostcare-data/hub/running-ops.json`.
+- **The Hub → a worker's agent** (§17.4): the running ops of that worker's instances, plus its `_server.<id>` op.
+- **The Hub → nodeadm** (§20.2): every running op.
+
+**Running** means any of:
+
+- `ops` is not empty;
+- the file is missing, unreadable or invalid;
+- `written_at` is older than 10 min or more than 5 min ahead of the host clock;
+- the operator's CLI lock (`config.lock_file`) is held (`flock(LOCK_EX|LOCK_NB)` fails);
+- on kubernetes, nodeadm's `op_lock` (§20.2). nodeagent writes it into the running-ops file as one extra op, `{"op_id": "0000000000000000", "op": "nodeadm_lock", "key": "_nodeadm", "started_at": <now>}`, and `hostcare` reports that op as `nodeadm_busy`.
+- on kubernetes, a `null` `running_ops` in nodeadm's answer: nodeagent then leaves the file unchanged, so it goes stale.
+
+While running, every reboot and runtime-package install is postponed (§21.12).
+
+### 21.6 Status (hostcare → readers)
+
+Cap: **64 KiB** (all carriers; nodeadm's body cap). Pretty-printing is not used. Keys are always present: an absent value is `null`, never missing. Times are RFC 3339 UTC.
+
+```json
+{"v": 1, "server": "primary", "carrier": "primary", "written_at": "…", "version": "0.1.0",
+ "tz": "Europe/Rome", "boot_id": "<32 hex>", "uptime_seconds": 24105600,
+ "os": {"id": "debian", "version_id": "13", "pretty_name": "Debian GNU/Linux 13 (trixie)",
+        "family": "debian", "eol_date": "2030-06-30", "eol_state": "supported", "next_step": null},
+ "settings": {"source": "hub", "seq": 7, "effective": {<the settings keys mode, window, grace_days, updates>}, "refused": null},
+ "updates": {"tool": "unattended-upgrades", "security_pending": 2, "other_pending": 11,
+             "held": [{"name": "docker-ce", "candidate": "5:29.1.3-1~debian.13~trixie"}],
+             "checked_at": "…", "auto_last_run_at": "…", "auto_last_result": "ok"},
+ "reboot": {"required": true, "since": "…", "reasons": ["kernel", "reboot_required_file"],
+            "running_kernel": "6.12.74-amd64", "newest_kernel": "7.2.12-amd64", "services": [],
+            "window_next": {"start": "…", "end": "…"},
+            "scheduled": {"at": "…", "kind": "auto", "announced_at": "…", "sign_in_down": true},
+            "postponed": null, "hold": null, "last": null, "request": null},
+ "checks": [{"id": "disk_root", "severity": "ok", "text": "42 % free", "value": 0.42}, …],
+ "kernel": {"groups": [{"id": "9e1f…", "category": "io_error", "subject": "nvme0n1", "container_id": null,
+                        "severity": "warning", "count": 12, "first_at": "…", "last_at": "…",
+                        "sample": "I/O error, dev nvme0n1, sector … op 0x0:(READ)"}],
+            "dropped": 0, "since": "…"},
+ "fixes": [{"id": "old_kernels", "at": "…", "result": "ok", "detail": "removed 27 kernels", "freed_bytes": 3221225472},
+           {"id": "package_cache", "at": "…", "result": "ok", "detail": null, "freed_bytes": 104857600}],
+ "maintenance": null}
+```
+
+**Enums and bounds:**
+
+| Field | Values |
+|---|---|
+| `os.family` | `debian` \| `ubuntu` \| `fedora` \| `rhel` |
+| `os.eol_state` | `supported` \| `soon` (≤ 90 days left) \| `past` \| `unknown` |
+| `os.next_step` | ≤ 200 characters, e.g. "Upgrade to Debian 14 (not done by host care)"; `null` while `supported` |
+| `settings.source` | `hub` \| `cli` \| `nodeadm` \| `none` |
+| `settings.refused` | `null` \| `{"seq": n\|null, "why": "invalid" \| "seq_not_newer" \| "unreadable" \| "owner" \| "too_large"}` |
+| `updates.tool` | `unattended-upgrades` \| `dnf-automatic` |
+| `updates.auto_last_result` | `ok` \| `failed` \| `unknown` |
+| `updates.held` | ≤ 32 entries; `name` ≤ 64, `candidate` ≤ 128 |
+| `reboot.reasons` | subset, in this order: `kernel` (running ≠ newest installed), `reboot_required_file` (`/var/run/reboot-required`), `needs_restarting` (`dnf needs-restarting -r` exit 1), `services` (needrestart lists services), `runtime_packages` (held runtime packages pending) |
+| `reboot.services` | ≤ 16 unit names, each ≤ 128 |
+| `reboot.scheduled.kind` | `auto` \| `requested` |
+| `reboot.postponed` | `null` \| `{"at", "until": <next window start>\|null, "reason", "text" ≤ 200}`; `reason` ∈ `operation_running`, `ops_file_stale`, `cli_lock_held`, `nodeadm_busy`, `backup_failed`, `window_ended`, `maintenance_refused`, `rate_limited`, `runtime_install_failed` |
+| `reboot.hold` | `null` \| `{"since", "why" ≤ 200}` |
+| `reboot.last` | `null` \| `{"at", "by": "hostcare" \| "other", "result": "pending" \| "healthy" \| "unhealthy", "detail" ≤ 200}` |
+| `reboot.request` | `null` \| `{"id", "kind", "state": "accepted" \| "done" \| "refused" \| "expired", "text" ≤ 200}` |
+| `checks[]` | exactly these ids, each once, in this order: `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`, `failed_units`, `os_eol`, `reboot_pending`, `updates_tool`; `severity` ∈ `ok` `note` `warning` `critical`; `text` ≤ 200; `value` number or `null` |
+| `kernel.groups` | ≤ 50 (newest `last_at` kept; the count of dropped groups in `dropped`); `category` ∈ `io_error` `fs_readonly` `oom_kill` `machine_check` `segfault`; `subject` ≤ 64; `container_id` 64 hex or `null`; `sample` ≤ 200 characters, printable ASCII only, every hex run of 8+ digits (with or without `0x`) replaced by `…` (no kernel addresses) |
+| `fixes[]` | at most one entry per id `old_kernels`, `package_cache`; `result` ∈ `ok` `failed` `skipped` |
+| `maintenance` | kubernetes only, else `null`: `{"state": "none" \| "wanted" \| "granted" \| "refused", "until": …\|null, "why" ≤ 200\|null}` |
+
+**Check thresholds** (the doctor's `server_disk_low` and `PortcullisServerDiskLow` use 10 %, so this reuses them):
+
+| Check | ok | note | warning | critical |
+|---|---|---|---|---|
+| `disk_root` (`/`), `disk_data` (the engine's data root, or `/var/lib/rancher` on kubernetes; `value` = free ratio) | ≥ 10 % free | — | < 10 % free | < 3 % free |
+| `boot_space` (`/boot` when it is its own filesystem, else the same as `disk_root`) | ≥ 20 % free and ≥ 100 MiB | — | — | < 20 % or < 100 MiB |
+| `time_sync` (the same logic as `status_clock_synced`: `timedatectl` NTPSynchronized, else chrony offset < 5 s) | synced | unknown | not synced | — |
+| `failed_units` (`systemctl --failed`; `value` = count; `text` names ≤ 5) | 0 | — | ≥ 1 | — |
+| `os_eol` | supported | soon | — | past |
+| `reboot_pending` | not required | required, within grace or mode A/C scheduled | mode B and pending longer than the grace period | — |
+| `updates_tool` | the automatic-update unit ran in the last 48 h without failing | — | it failed, or didn't run for 48 h | — |
+| `run` | the run finished | — | a step failed (`text` names it) | — |
+
+**Kernel groups.** One group per `(category, subject, container_id)`. Each group gets `id` = the first 16 hex of sha256 of `category ‖ 0x00 ‖ subject ‖ 0x00 ‖ container_id or ""`. A group is kept 30 days after its `last_at`.
+
+**Severity per category:**
+
+| Category | Severity |
+|---|---|
+| `fs_readonly` | critical |
+| `machine_check` | critical |
+| `io_error` | warning |
+| `oom_kill` | warning |
+| `segfault` | note at 1–4 in 24 h for the same process, warning at ≥ 5 |
+
+### 21.7 Maintenance file (kubernetes only, nodeagent → hostcare)
+
+```json
+{"v": 1, "state": "granted", "until": "2026-12-27T12:00:00Z", "why": null, "at": "2026-12-27T10:00:00Z", "solo": false}
+```
+
+| Key | Rule |
+|---|---|
+| `state` | `granted` \| `refused` |
+| `until` | RFC 3339 UTC when granted, else `null` |
+| `why` | `null` when granted; otherwise ≤ 200 characters, nodeadm's refusal text |
+| `at` | when nodeagent got the answer; a file older than 10 min is ignored |
+| `solo` | `true` on a single-node cluster (no drain; sign-in is down during the reboot) |
+
+Cap: 1 KiB. It is written by nodeagent only, `0:0` `0600`, so `writer_uid` 0.
+
+### 21.8 `state.json` (hostcare's own)
+
+The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exceed 1 MiB: groups past the cap are dropped oldest first. It holds:
+
+- the last applied settings and their source and seq;
+- the kernel journal cursor;
+- the kernel groups (30-day history);
+- the first time each reboot reason was seen;
+- the announcement (`announced_at`, `scheduled_at`);
+- the last 32 request ids;
+- the reboot marker `{boot_id_before, at, kind}`;
+- the hold;
+- the time of the last automatic reboot (at most one automatic reboot per 24 h, §21.12).
+
+### 21.9 `prior.json` (enable → disable)
+
+```json
+{"v": 1, "taken_at": "…", "family": "debian",
+ "files": [{"path": "/etc/apt/apt.conf.d/52portcullis-hostcare", "existed": false},
+           {"path": "/etc/dnf/automatic.conf", "existed": true, "mode": 420, "uid": 0, "gid": 0,
+            "sha256": "<hex>", "content_b64": "<base64, ≤ 64 KiB decoded>"}],
+ "units": [{"name": "apt-daily-upgrade.timer", "enabled": "enabled", "active": true}],
+ "packages_installed": ["unattended-upgrades", "needrestart"]}
+```
+
+- `units[].enabled` is `systemctl is-enabled`'s word: `enabled`, `disabled`, `masked`, `static`, `not-found` and so on.
+- **`disable` restores exactly:**
+    - every listed file's bytes, mode and owner, or removes it when `existed` is false;
+    - every unit's enablement and active state;
+    - it removes only `packages_installed`.
+- **`enable` run again** keeps the first record (it never re-records over a live one).
+- **A missing or invalid `prior.json`** makes `disable` refuse (exit 1), naming the files it would touch. Nothing changes then.
+
+### 21.10 Metrics (`portcullis_host_*`)
+
+The same families come from all three sources, each labelled `server`. Each source renders them from the status document. The bytes, without the `server` label, equal the shared golden `metrics_golden.prom`. Families come in this table's order, with `# HELP` / `# TYPE gauge` lines, and labels sorted by name.
+
+- **primary:** `hostcare` writes `<root>/monitoring/textfile/host.prom` with `server="primary"`;
+- **worker:** the agent's `GET /v1/metrics` exports them from its status file without a `server` label, and wg's link fetch adds `server=<id>` (job `link` keeps `portcullis_host_.*`);
+- **kubernetes:** nodeadm's `:9105` exports them for every node's last report, `server=<node>`.
+
+| Family | Labels | Value |
+|---|---|---|
+| `portcullis_host_info` | `server`, `carrier`, `os` (`<id> <version_id>`), `version` | 1 |
+| `portcullis_host_status_timestamp_seconds` | `server` | `written_at` |
+| `portcullis_host_run_ok` | `server` | 1 when check `run` is ok |
+| `portcullis_host_updates_pending` | `server`, `kind` (`security`, `other`, `held`) | count |
+| `portcullis_host_reboot_required` | `server` | 0 / 1 |
+| `portcullis_host_reboot_required_since_timestamp_seconds` | `server` | `reboot.since` (absent when not required) |
+| `portcullis_host_reboot_mode` | `server`, `mode` | 1 (absent with source `none`) |
+| `portcullis_host_reboot_grace_seconds` | `server` | `grace_days` × 86400 (absent with source `none`) |
+| `portcullis_host_reboot_scheduled_timestamp_seconds` | `server`, `kind` | `reboot.scheduled.at` (absent when none) |
+| `portcullis_host_reboot_postponed` | `server`, `reason` | 1 (absent when not postponed) |
+| `portcullis_host_reboot_hold` | `server` | 0 / 1 |
+| `portcullis_host_check_severity` | `server`, `check` | 0 ok, 1 note, 2 warning, 3 critical |
+| `portcullis_host_kernel_error_last_timestamp_seconds` | `server`, `category`, `severity` | newest `last_at` among the groups of that category and severity |
+| `portcullis_host_os_eol_timestamp_seconds` | `server` | `os.eol_date` at 00:00 UTC (absent when unknown) |
+
+**Rendering.** Every value is an integer written in decimal (all values are whole: timestamps in whole seconds, counts, 0/1). A family with no samples is omitted entirely (no `HELP` / `TYPE` lines). Samples within a family are sorted by their label values, taken in label-name order (bytewise). The golden `metrics_golden.prom` is the exact output with the `server` label pair removed, and a renderer that adds `server` inserts it in label-name order. `kind="held"` is the number of `updates.held` entries. The `os` label is `<id> <version_id>`. The file ends with exactly one newline.
+
+**Alerts** (`monitoring/prometheus/alerts.yml`, group `portcullis`, each with `summary` and `description`):
+
+| Alert | Severity | Expression (shape) | for |
+|---|---|---|---|
+| `PortcullisHostFilesystemReadOnly` | critical | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="fs_readonly"} < 7*86400` | 0m |
+| `PortcullisHostHardwareError` | critical | the same with `category="machine_check"` | 0m |
+| `PortcullisHostRebootSoon` | critical | `portcullis_host_reboot_scheduled_timestamp_seconds{kind="auto"} - time() < 86400 and > 0` | 0m |
+| `PortcullisHostRebootPostponed` | critical | `portcullis_host_reboot_postponed == 1` | 0m |
+| `PortcullisHostRebootHold` | critical | `portcullis_host_reboot_hold == 1` | 0m |
+| `PortcullisHostBootSpaceLow` | critical | `portcullis_host_check_severity{check="boot_space"} == 3` | 15m |
+| `PortcullisHostOSPastEndOfLife` | critical | `portcullis_host_check_severity{check="os_eol"} == 3` | 1h |
+| `PortcullisHostRebootOverdue` | warning | `portcullis_host_check_severity{check="reboot_pending"} == 2` | 1h |
+| `PortcullisHostDiskLow` | warning | `portcullis_host_check_severity{check=~"disk_root|disk_data"} >= 2` | 15m |
+| `PortcullisHostClockNotSynced` | warning | `portcullis_host_check_severity{check="time_sync"} == 2` | 30m |
+| `PortcullisHostFailedUnits` | warning | `portcullis_host_check_severity{check="failed_units"} == 2` | 30m |
+| `PortcullisHostDiskErrors` | warning | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="io_error"} < 86400` | 0m |
+| `PortcullisHostCareStale` | warning | `time() - portcullis_host_status_timestamp_seconds > 3*3600` | 15m |
+
+Notes (severity 1, `segfault` notes) never alert.
+
+- Planner's call: `PortcullisHostDiskErrors` alerts I/O errors at warning. The spec lists the failing disk among things the owner must hear about.
+- Planner's call: `PortcullisHostCareStale` alerts when host care stops reporting. Otherwise a broken host care is silent, which is the hole the feature closes.
+
+### 21.11 Window rules
+
+- **Time zone.** Window times are in the server's time zone: `/etc/localtime` resolved to an IANA name. A host without one is UTC. The status's `tz` names it.
+- **What a window is.** A window is `[start, start + minutes)` on each listed day.
+- **Gaps and repeats.**
+    - A `start` that falls in a DST gap begins at the first valid minute after it.
+    - A `start` that falls in a DST repeat begins at its first occurrence.
+- **Next window.** `window_next` is the first window whose end is after now.
+- **The reboot itself.** A reboot may start only inside a window. If the safety steps (§21.12) are not done before the window ends, the reboot is postponed with reason `window_ended`.
+
+**End of a window.** A window's end is its actual start instant + `minutes` × 60 s: an absolute duration, also across DST changes. `daily` in the CLI (§21.15) is all seven days in the settings document. Examples: an Europe/Berlin window with start 02:30 on 2027-03-28 starts at 03:00 CEST = 01:00Z; an America/New_York window with start 01:30 on 2027-11-07 starts at the first 01:30 (EDT) = 05:30Z.
+
+### 21.12 The reboot decision and the run
+
+The decision is a pure function `decide(state, settings, facts, now) → Plan`, unit-tested without a host.
+
+**Due** (each mode):
+
+- **A:** `scheduled.at` = the start of the first window that starts ≥ `announced_at + 24 h`. `announced_at` is the first run that saw a reboot reason under mode A.
+- **C:** `announced_at` = `reboot.since` (the grace start). `scheduled.at` = the first window start ≥ max(`since + grace_days`, `announced_at + 24 h`).
+- **B:** never scheduled. `reboot_pending` turns warning once `since + grace_days` has passed.
+- **A request:** `scheduled.kind` `requested`. A `reboot_now` is due at once; a `reboot_window` at the next window start.
+
+**Runtime packages** (`docker-ce`, `docker-ce-cli`, `containerd`, `containerd.io`, `podman`, `runc`, `crun`, `conmon`, `k3s`, `k3s-selinux`, `docker-buildx-plugin`, `docker-compose-plugin`):
+
+- The distro's automatic tool never installs them.
+- When any of them is pending, the reason `runtime_packages` counts as reboot-pending: it is scheduled and announced exactly like a reboot.
+- At the reboot, `hostcare` installs exactly the pending ones first, with the distro tool, then reboots.
+
+**Planner's call: a runtime-package upgrade always ends with the reboot.** That gives one path, one post-boot health check, and one announcement covering both.
+
+**When due**, inside the window, in order. Any failed step postpones (reason in brackets) and nothing later runs:
+
+1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
+2. **The rate limit.** At most one automatic reboot per 24 h (`rate_limited`). Planner's call: this is a second guard against a boot loop.
+3. **No operation running** (§21.5): `operation_running` / `ops_file_stale` / `cli_lock_held` / `nodeadm_busy`.
+    - On a primary or worker, `hostcare` takes the CLI lock itself (`flock(LOCK_EX)` on `lock_file`, opened `O_NOFOLLOW`; created as the operator's file `0644` when missing) and holds it until the reboot. No `./portcullis` command can start in between.
+4. **The backup**, only when `holds_core`:
+    - `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> PORTCULLIS_LOCKED=1 [XDG_RUNTIME_DIR=<runtime_dir>] <checkout>/portcullis backup`, in `<checkout>`, timeout 2 h. `PORTCULLIS_LOCKED=1` because `hostcare` holds the lock.
+    - Exit ≠ 0 → `backup_failed`.
+    - On kubernetes, the backup comes before the maintenance request, and it must be < 2 h old when the reboot starts.
+5. **kubernetes only: the maintenance window.** `maintenance.json` must say `granted` with `until` in the future (`maintenance_refused` otherwise). `hostcare` sets `maintenance.state` `wanted` in its status, and nodeagent then asks nodeadm (§20.2).
+6. **Runtime packages**, if pending: install them (`runtime_install_failed`).
+7. **Write the reboot marker and the status, then reboot.**
+    - The marker is `{boot_id_before, at, kind}`. The status has `reboot.last` `{result: "pending"}`.
+    - Then `/usr/bin/systemctl reboot` (Fedora / RHEL: `/usr/bin/systemctl` too).
+
+**A postponement** sets `postponed.until` = the next window start. It is re-decided at every run: a later run inside the same window may succeed.
+
+**Every run**, in order:
+
+1. config;
+2. settings;
+3. facts (updates, reboot reasons, kernel since the cursor, checks);
+4. safe fixes (only with settings source ≠ `none`; at most once per 24 h);
+5. post-boot follow-up (below);
+6. decide;
+7. act;
+8. status and metrics.
+
+**Safe fixes:**
+
+- **Old kernels.** The keep set is {the running kernel, the newest installed kernel, the newest one older than the running kernel}. Every other installed kernel package of the family is removed by explicit package name. Planner's call: the newest installed kernel is kept too (it is the one the next boot uses). With an unidentifiable running kernel, nothing is removed.
+- **The package cache.** `apt-get clean` / `dnf clean packages`.
+
+### 21.13 After a reboot
+
+- **Primary and worker:** `portcullis-host-boot.service` runs `hostcare post-boot` at every boot. It is `Type=oneshot`, `After=multi-user.target`, plus `docker.service` (docker) or `user@<uid>.service` (podman).
+- **Kubernetes:** nodeagent runs `hostcare post-boot --health ok|unhealthy` once at its start, after its own check: the node Ready in the `GET /node/v1/hostcare` answer within 15 min.
+- **When `post-boot` acts.** Only when the reboot marker's `boot_id_before` ≠ the current boot id. Otherwise the reboot was not by host care, or has not happened.
+- **Health, within 15 min** (planner's call, the spec's "N minutes"):
+    - **primary:** `runuser -u <operator> … <checkout>/portcullis status --json` exits 0;
+    - **worker:** `<checkout>/portcullis worker status --json` exits 0 and reports the agent `ready`;
+    - **kubernetes:** the `--health` argument.
+- **Healthy:** `reboot.last.result` becomes `healthy`, and the marker is removed.
+- **Unhealthy:** `reboot.last.result` becomes `unhealthy`, the hold is set (`why` names the failed check), and the marker is removed.
+- **A marker left over.** If the boot id changed but `post-boot` never ran, the next `run` does the post-boot step itself.
+- **A reboot that didn't happen.** If the marker is older than 1 h with the same boot id, the reboot failed to happen: postponed, `text` "the reboot did not happen".
+
+### 21.14 The `hostcare` binary
+
+`hostcare <subcommand> [--config /etc/portcullis-hostcare/config.json]`, argv only. It reads no environment but `HOSTCARE_TEST_*` in a `test-hooks` build. Release builds refuse that feature at compile time.
+
+| Subcommand | Does | Exit codes |
+|---|---|---|
+| `version` | prints `hostcare <semver>` | 0 |
+| `check-host` | detects the distribution and prints `supported <family> <id> <version_id>` or `unsupported <reason>`; changes nothing; needs no config | 0 supported, 3 unsupported |
+| `enable [--settings-stdin]` | check-host; `prior.json` (§21.9); installs the missing tooling; writes its drop-ins; holds the runtime packages from the automatic tool; enables the distro units; with `--settings-stdin`, stores the settings doc on stdin as source `cli`; one `run` | 0, 1 failed (everything it changed so far restored), 3, 4, 5 |
+| `disable` | restores `prior.json` exactly; removes the packages it installed, its state dir, `status.json`, `host.prom` and the input files it may delete (`settings.json`, `request.json`; not the Hub's `running-ops.json`) | 0, 1 (nothing changed), 4, 5 |
+| `run` | one run (§21.12) | 0 the run finished (findings are in the status, not the exit code), 1 a step failed (status says which), 4, 5, 6 |
+| `post-boot [--health ok\|unhealthy]` | §21.13 | 0, 1, 4, 5, 6 |
+| `request --kind reboot_now\|reboot_window --actor <a>` | a CLI request, stored in state like a §21.4 file | 0, 2, 4, 5 |
+| `clear-hold --actor <a>` | clears the hold, recorded in the status's `reboot.last.detail` | 0, 4, 5 |
+| `status [--json]` | prints the status file (`--json`: the bytes) | 0, 1 none yet |
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | failed (stderr says what) |
+| 2 | usage |
+| 3 | unsupported host |
+| 4 | not root |
+| 5 | config missing or invalid |
+| 6 | another `hostcare` holds `/run/portcullis-hostcare.lock` |
+
+### 21.15 The server CLI (`./portcullis host …`)
+
+```
+./portcullis host enable [--mode A|B|C] [--window SPEC] [--grace DAYS] [--all-updates | --security-only] [--node ID]
+./portcullis host disable [--node ID]
+./portcullis host status [--json]
+./portcullis host run
+./portcullis host reboot [--at window|now]
+./portcullis host clear-hold
+```
+
+**`--window SPEC`** is `<days>@<HH:MM>[+<minutes>]`. `<days>` is `daily` or a comma list of `mon … sun`. Examples: `sun@03:00+120`, `daily@04:30`, `sat,sun@02:00+180`.
+
+- **Root.** The command runs as the operator. Root steps go through `sudo` when not root (the `kube_check_timer_install` pattern). When `sudo` fails, it prints the exact root commands and exits 1. Run as root, it does them directly.
+- **Argument errors** exit 2. `--help` works without `.env` and without an engine.
+- **`--node ID`** (kubernetes install host only) turns one node's host care on or off. Without it, `enable` / `disable` on the install host turn the cluster setting on or off through the Hub (`hub hostcare cluster on|off`, §21.16) and set up the install host's own `config.json`.
+- **Workers.** `worker_role_guard` allows `host` on a worker.
+- **`status`** prints the Host block (`./portcullis status` shows the same block). `--json` prints `{"enabled": bool, "status": <status doc>|null, "stale": bool, "problems": [...]}`. On kubernetes, `--json` prints `{"enabled": bool, "nodes": [{"node", "enabled", "status"}]}` from the Hub.
+
+### 21.16 Hub API (admins, the Hub listener)
+
+| Route | Body | Answer | Audit |
+|---|---|---|---|
+| `GET /api/servers/{id}/hostcare` | — | `{"server", "state": "off"\|"on"\|"stale"\|"unreadable", "status": <status>\|null, "read_at", "pending_settings": <settings>\|null, "pending_request": <request>\|null, "fresh_auth": {…}}`; `{id}` = `primary`, a worker id or a node name | — |
+| `PUT /api/servers/{id}/hostcare/settings` | `{"mode", "window": {"days", "start", "minutes"}, "grace_days", "updates"}` (strict) | `200` `{"seq"}`; `409` "host care is off on <server>: enable it on the host with ./portcullis host enable" | `host.settings` (detail: the changed fields) |
+| `POST /api/servers/{id}/hostcare/reboot` | `{"when": "now"\|"window", "code", "code_verifier", "nonce"}` (fresh sign-in, action `host.reboot_request`) | `202` `{"request_id"}`; `409` while off; `403` without a fresh sign-in | `host.reboot_request` (detail `when=<w> id=<id>`) |
+| `PUT /api/servers/{id}/hostcare/node` | `{"enabled": bool}` (kubernetes nodes only) | `204` | `host.node_enabled` |
+
+- **Kubernetes:** the settings are cluster-wide, one document in nodeadm, and nodes reboot one at a time anyway. `PUT …/settings` on any node's id writes the cluster's settings and is audited with `server=cluster`. Only on / off is per node (`…/node`). Planner's call.
+- `state` `stale` means `written_at` is more than 2 h old. `unreadable` means any read or decode failure. `off` means no status file, or kubernetes with the cluster or the node off.
+- **Hub control socket** (`hub hostcare …`, for the CLI): `cluster on|off`, `node <id> on|off`, `settings` (a settings doc on stdin, source `cli`), `status [--json]`. Audited as the same actions, with `actor` `cli:<user>`.
+
+### 21.17 Amendments to other sections
+
+Each is written in full in its own section, marked **NEW (host care)**:
+
+- **§17.4:** the agent's `/v1/hostcare/…` routes and the Hub's pushes.
+- **§17.7:** `./portcullis host …` on a worker, `worker-data/hostcare/`.
+- **§20.2:** nodeadm's internal `/v1/hostcare…` routes, the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's five new paths.
+- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and nodeagent's upgrade.
