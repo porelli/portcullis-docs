@@ -8417,11 +8417,13 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 - it has no group or other write bit;
 - its size is at most the document's cap.
 
-Then it decodes strictly: unknown, duplicate, missing or null keys and trailing data are refused. A refused file is treated as missing. JSON whitespace (space, tab, `\n`, `\r`) after the document's value is insignificant and accepted; it counts toward the size cap. Trailing data is any non-whitespace byte after the value.
+Then it decodes strictly (below). A refused file is treated as missing.
+
+**Reading any §21 document.** These rules apply to every reader of every §21 document (`hostcare`, the Hub, the agent, nodeagent, nodeadm, `./portcullis`). Decoding is strict: unknown, duplicate, missing or null keys and trailing data are refused. JSON whitespace (space, tab, `\n`, `\r`) after the document's value is insignificant and accepted; it counts toward the size cap. Trailing data is any non-whitespace byte after the value.
 
 **Reader error ids.** A document that doesn't parse fails with `unknown_key`, `duplicate_key`, `missing_key`, `null_key`, `trailing_data`, `too_large` or `bad_version`. Every time field, in every document, fails as `bad_time`. A status value fault fails as `bad_<leaf key>` (shared leaf names share an id, e.g. `bad_kind`, `bad_state`), and the `checks` list as `bad_check_set`. The vectors in core `hostcare/testdata/contract/` hold the full list.
 
-Every "≤ N characters" bound in §21 counts Unicode scalar values, not bytes.
+Every string bound in §21 without a unit ("≤ 200") counts characters (Unicode scalar values), not bytes; byte bounds say bytes or KiB.
 
 **Status is world-readable** (`0644`) because it carries nothing secret by construction:
 
@@ -8486,6 +8488,7 @@ Size ≤ 8 KiB. An unreadable or invalid config means `hostcare` exits 5 and doe
 - **Newer `seq` only.** A valid file whose `seq` is greater than the last applied `seq` becomes the last good settings, stored in `state.json`.
 - **Not newer.** A valid file whose `seq` is ≤ the last applied one, but whose content differs from the stored settings, is reported as `settings.refused` `{seq, why: "seq_not_newer"}` and not applied.
 - **Invalid.** Kept last good settings, and `settings.refused` gets the reason.
+- **The reason** (`settings.refused.why`) maps the reader's outcome: `too_large` → `too_large`; a wrong owner, a group or other write bit, or not a regular file → `owner`; an open or read failure (a symlink included, `O_NOFOLLOW`) → `unreadable`; `seq_not_newer` → `seq_not_newer`; every other parse or value id (§21.1) → `invalid`.
 - **Never any valid settings** (`settings.source` `none`): report only. No reboot, no runtime-package install, no fixes. Distro automatic updates stay as `enable` configured them, security-only.
 - **`enable` writes the initial settings itself**, with source `cli` and seq = last applied + 1. A Hub writing later uses the status's `settings.seq` + 1.
 
