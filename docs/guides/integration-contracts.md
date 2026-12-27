@@ -8037,7 +8037,7 @@ A Portcullis install on Kubernetes (§6 "On Kubernetes") of **3 or more nodes** 
 Two listeners, in the namespace `portcullis-nodeadm`:
 
 - **Internal** `https://nodeadm.portcullis-nodeadm.svc:8443/v1`: TLS 1.3, served with nodeadm's `node-nodeadm` certificate (SAN `nodeadm.portcullis-nodeadm.svc`, which both clients verify against the `pki_node` CA, §17.5), with a required client certificate from the `pki_node` CA. **`hub.control`** may call every internal route; **`frontdoor.control`** only `GET /v1/cluster` (read-only, for node and Traefik readiness); any other client `403`. The NetworkPolicies admit only the Hub pod and the `frontdoor` pod (§20.1 "Network flows").
-- **Public** paths behind Traefik, `https://<main domain>/node/…`, router **`portcullis-node`**: `Host(<main domain>)` and exactly the fourteen paths `/node/join.sh`, `/node/nodeagent-amd64`, `/node/nodeagent-arm64`, `/node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew`, `/node/v1/renew/confirm`, `/node/v1/cut-list` and, **NEW (host care)**, `/node/hostcare-amd64`, `/node/hostcare-arm64`, `/node/v1/hostcare`, `/node/v1/hostcare/status` and `/node/v1/hostcare/maintenance` (**user ruling 2026-12-27:** the growth from 9 to 14 public paths is accepted as listed. Any further path needs the user again.) (priority 10300, `websecure` and `vpnsecure`, Traefik's `default` TLS options (no `tls.options`), `rate-limit@file`), whose backend is the edge ExternalName Service `portcullis-node` (owner core) pointing at `nodeadm.portcullis-nodeadm.svc.cluster.local:8080`, nodeadm's plain-HTTP listener, which admits only Traefik pods (in HA `namespaceSelector: portcullis-ingress` + `podSelector: app.kubernetes.io/name=traefik`). **Rate limits** on `POST /node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew` and `/node/v1/renew/confirm`, in nodeadm itself and before any work (beside Traefik's `rate-limit@file`): per source (the rightmost `X-Forwarded-For` entry, which Traefik sets, else the peer) 1 request/s with a burst of 10, and globally 20/s with a burst of 60; beyond either, `429` `{"error": "too many requests: retry in a minute"}` (no `kind`). The `GET`s aren't limited.
+- **Public** paths behind Traefik, `https://<main domain>/node/…`, router **`portcullis-node`**: `Host(<main domain>)` and exactly the fourteen paths `/node/join.sh`, `/node/nodeagent-amd64`, `/node/nodeagent-arm64`, `/node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew`, `/node/v1/renew/confirm`, `/node/v1/cut-list` and, **NEW (host care)**, `/node/hostcare-amd64`, `/node/hostcare-arm64`, `/node/v1/hostcare`, `/node/v1/hostcare/status` and `/node/v1/hostcare/maintenance` (priority 10300, `websecure` and `vpnsecure`, Traefik's `default` TLS options (no `tls.options`), `rate-limit@file`), whose backend is the edge ExternalName Service `portcullis-node` (owner core) pointing at `nodeadm.portcullis-nodeadm.svc.cluster.local:8080`, nodeadm's plain-HTTP listener, which admits only Traefik pods (in HA `namespaceSelector: portcullis-ingress` + `podSelector: app.kubernetes.io/name=traefik`). **Rate limits** on `POST /node/v1/nonce`, `/node/v1/enrol`, `/node/v1/join`, `/node/v1/renew` and `/node/v1/renew/confirm` (and, **NEW (host care)**, `POST /node/v1/hostcare/status` and `POST /node/v1/hostcare/maintenance`), in nodeadm itself and before any work (beside Traefik's `rate-limit@file`): per source (the rightmost `X-Forwarded-For` entry, which Traefik sets, else the peer) 1 request/s with a burst of 10, and globally 20/s with a burst of 60; beyond either, `429` `{"error": "too many requests: retry in a minute"}` (no `kind`). The `GET`s aren't limited.
 - **Metrics** on `:9105` (Prometheus only): `portcullis_node_ready{node}`, `portcullis_quorum_voters{system,state}`, `portcullis_volume_robustness{volume}`, `portcullis_pg_sync_standbys`, `portcullis_fencing_ready{node}` and `portcullis_failover_total{kind}`. Prometheus gets no cluster-scoped right.
 
 **Bodies** are JSON, decoded strictly both ways (unknown fields, trailing data, a missing field refuse it; ≤ 64 KiB, else `413`). Errors are `{"error": "<text, ≤ 200 characters>", "kind": "<kind>"}`; `kind` is present only where a caller branches on it. Never a token, a secret, a CSR or a key in an error or a log line: at most a token's id. Request/response pairs for every route and every kind: `nodeadm_api_vectors.json` (core `nodeadm/testdata/`, byte-copied to Hub `internal/nodeadm/testdata/`).
@@ -8128,7 +8128,7 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 
 **The signed join request.** Traefik picks TLS options per SNI host (§5), so no client certificate can be required on one path of the main domain; the join request proves the `node-cluster` key instead: headers `Portcullis-Node-Cert` (the certificate, base64 DER), `Portcullis-Node-Time` (RFC 3339, within ±60 s), `Portcullis-Node-Nonce` (16 random bytes, base64url, refused for 5 min after its first use) and `Portcullis-Node-Signature` (base64url ASN.1 ECDSA P-256 SHA-256 by the certificate's key over the canonical JSON `{"server_id", "method", "path", "time", "nonce", "body_sha256"}`: those six keys in that order, string values only (`body_sha256` lowercase hex of the body's sha256), no whitespace, Go `encoding/json` escaping with `SetEscapeHTML(false)`, no trailing newline; `nodeadm_api_vectors.json` fixes the bytes). nodeadm verifies the certificate against the `pki_node` CA, its CN against `server_id`, its serial as the one it signed for that node and not revoked, then the signature. Without a valid one: `403`, and no k3s material.
 
-**NEW (host care)** (§21): public routes (signed requests, "The signed join request" above; the node's own identity only; the id comes only from the verified certificate, never from a body). The `portcullis-node` router gains exactly their paths (above):
+**NEW (host care)** (§21): public routes. The three `/node/v1/hostcare*` routes are signed requests ("The signed join request" above; the node's own identity only; the id comes only from the verified certificate, never from a body). `GET /node/hostcare-{arch}` is unsigned, exactly like `GET /node/nodeagent-{arch}`: `join.sh` fetches it before the node has a certificate. The `portcullis-node` router gains exactly their paths (above):
 
 | Route | Body | Answer |
 |---|---|---|
@@ -8141,7 +8141,7 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
     - `another_window` while any other node holds a window;
     - `op_running` while the Hub's running-ops document is missing, stale or not empty;
     - `hostcare_off` while host care is off for the node.
-- **Planner's call:** "one node at a time" is new in this route only. nodeadm has no such rule today, and the spec relies on it.
+- **One node at a time** is a rule of this route only: nodeadm's other maintenance route doesn't have it.
 - **Single-node cluster** (`solo`): no drain and no quorum check, under the operation lock, with `maintMax`. It behaves like a single server, with sign-in down during the reboot.
 
 **nodeadm's rights** (core's chart; the security delta for `hardening.md`):
@@ -8162,8 +8162,6 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
  "hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}}
 ```
 
-**NEW (host care)** (§21): join code v2 gains `"hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}`. `join.sh` downloads `/node/hostcare-<arch>`, checks it and installs it as `/usr/local/lib/portcullis/hostcare` (`0755` `0:0`). nodeagent's `POST /v1/agent/upgrade` body gains `hostcare_amd64` and `hostcare_arm64` (sha256), and the upgrade replaces the hostcare binary the same way it replaces its own.
-
 at most **4 KiB**. `servers` are the current servers' mesh addresses, `ca_sha256` the sha256 of the `pki_node` CA certificate's DER, `script_sha256` the sha256 of `join.sh`, `agent_sha256` the nodeagent binaries' (64 lowercase hex each), `mesh_ip` the node's own `pcmesh` address, `secret` 32 random bytes in base64url. The code carries **no k3s token**. Single use, valid **15 min** by nodeadm's clock; only the secret's sha256 is stored. The proof is keyed by that sha256 (§20.2), so nodeadm's stored sha256(secret) is secret-equivalent: it lives only in a nodeadm-only Secret, is never logged, returned or audited, and is deleted when the code is used or expires. Decoding is strict (another prefix, `v` other than 2, unknown or duplicate keys). The exact errors (vectors: `joincode_v2_vectors.json`, Hub `internal/servers/testdata/`, byte-copied to core `nodeadm/testdata/`):
 
 - `join code: not a pcj2 code`;
@@ -8179,6 +8177,8 @@ at most **4 KiB**. `servers` are the current servers' mesh addresses, `ca_sha256
 Any other fault (another prefix, bad base64url, not a JSON object, a wrong type, `v` other than 2, `kind` other than `cluster`, an unknown or duplicate key) is `join code: not a pcj2 code`.
 
 The code is a secret: shown once in a `no-store` answer, never in an op record, the audit, a log line or an MCP transcript; `JoinCodeV2.String` redacts it. **The code is never on a command line** (ruling C6; it supersedes the spec's `sh -s -- <code>` form). The one-liner is **`curl -fsSL https://<d>/node/join.sh | sudo sh`**: `join.sh` reads the code from `/dev/tty` with echo off, or from a file given as `--code-file <path>` (refused unless it is a regular file of mode 0600 owned by root), then checks its own sha256 against the code's `script_sha256`, downloads `nodeagent-<arch>`, checks it against `agent_sha256`, and runs `nodeagent join` with the code on **stdin**. Those sha256 checks catch corruption only (whoever serves the script controls them); the trust root is TLS to `<d>` and the nodeagent's check of the enrol answer's CA against `ca_sha256` (§20.4).
+
+**NEW (host care)** (§21): join code v2 gains `"hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}`. `join.sh` downloads `/node/hostcare-<arch>`, checks it and installs it as `/usr/local/lib/portcullis/hostcare` (`0755` `0:0`). nodeagent's `POST /v1/agent/upgrade` body gains `hostcare_amd64` and `hostcare_arm64` (sha256), and the upgrade replaces the hostcare binary the same way it replaces its own.
 
 ### 20.4 The nodeagent API
 
@@ -8713,8 +8713,8 @@ The same families come from all three sources, each labelled `server`. Each sour
 
 Notes (severity 1, `segfault` notes) never alert.
 
-- Planner's call: `PortcullisHostDiskErrors` alerts I/O errors at warning. The spec lists the failing disk among things the owner must hear about.
-- Planner's call: `PortcullisHostCareStale` alerts when host care stops reporting. Otherwise a broken host care is silent, which is the hole the feature closes.
+- `PortcullisHostDiskErrors` alerts I/O errors at warning: a failing disk is among the things the owner must hear about.
+- `PortcullisHostCareStale` alerts when host care stops reporting. Otherwise a broken host care is silent.
 
 ### 21.11 Window rules
 
@@ -8726,7 +8726,7 @@ Notes (severity 1, `segfault` notes) never alert.
 - **Next window.** `window_next` is the first window whose end is after now.
 - **The reboot itself.** A reboot may start only inside a window. If the safety steps (§21.12) are not done before the window ends, the reboot is postponed with reason `window_ended`.
 
-**End of a window.** A window's end is its actual start instant + `minutes` × 60 s: an absolute duration, also across DST changes. `daily` in the CLI (§21.15) is all seven days in the settings document. Examples: an Europe/Berlin window with start 02:30 on 2027-03-28 starts at 03:00 CEST = 01:00Z; an America/New_York window with start 01:30 on 2027-11-07 starts at the first 01:30 (EDT) = 05:30Z.
+**End of a window.** A window's end is its actual start instant + `minutes` × 60 s: an absolute duration, also across DST changes. `daily` in the CLI (§21.15) is all seven days in the settings document. Examples: a Europe/Berlin window with start 02:30 on 2027-03-28 starts at 03:00 CEST = 01:00Z; an America/New_York window with start 01:30 on 2027-11-07 starts at the first 01:30 (EDT) = 05:30Z.
 
 ### 21.12 The reboot decision and the run
 
@@ -8745,12 +8745,12 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 - When any of them is pending, the reason `runtime_packages` counts as reboot-pending: it is scheduled and announced exactly like a reboot.
 - At the reboot, `hostcare` installs exactly the pending ones first, with the distro tool, then reboots.
 
-**Planner's call: a runtime-package upgrade always ends with the reboot.** That gives one path, one post-boot health check, and one announcement covering both.
+**A runtime-package upgrade always ends with the reboot.** That gives one path, one post-boot health check, and one announcement covering both.
 
 **When due**, inside the window, in order. Any failed step postpones (reason in brackets) and nothing later runs:
 
 1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with reason `hold` and `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
-2. **The rate limit.** At most one automatic reboot per 24 h (`rate_limited`). Planner's call: this is a second guard against a boot loop.
+2. **The rate limit.** At most one automatic reboot per 24 h (`rate_limited`). This is a second guard against a boot loop.
 3. **No operation running** (§21.5): `operation_running` / `ops_file_stale` / `cli_lock_held` / `nodeadm_busy`.
     - On a primary or worker, `hostcare` takes the CLI lock itself (`flock(LOCK_EX)` on `lock_file`, opened `O_NOFOLLOW`; created as the operator's file `0644` when missing) and holds it until the reboot. No `./portcullis` command can start in between.
 4. **The backup**, only when `holds_core`:
@@ -8778,7 +8778,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 
 **Safe fixes:**
 
-- **Old kernels.** The keep set is {the running kernel, the newest installed kernel, the newest one older than the running kernel}. Every other installed kernel package of the family is removed by explicit package name. Planner's call: the newest installed kernel is kept too (it is the one the next boot uses). With an unidentifiable running kernel, nothing is removed.
+- **Old kernels.** The keep set is {the running kernel, the newest installed kernel, the newest one older than the running kernel}. Every other installed kernel package of the family is removed by explicit package name. The newest installed kernel is kept too (it is the one the next boot uses). With an unidentifiable running kernel, nothing is removed.
 - **The package cache.** `apt-get clean` / `dnf clean packages`.
 
 ### 21.13 After a reboot
@@ -8786,7 +8786,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 - **Primary and worker:** `portcullis-host-boot.service` runs `hostcare post-boot` at every boot. It is `Type=oneshot`, `After=multi-user.target`, plus `docker.service` (docker) or `user@<uid>.service` (podman).
 - **Kubernetes:** nodeagent runs `hostcare post-boot --health ok|unhealthy` once at its start, after its own check: the node Ready in the `GET /node/v1/hostcare` answer within 15 min.
 - **When `post-boot` acts.** Only when the reboot marker's `boot_id_before` ≠ the current boot id. Otherwise the reboot was not by host care, or has not happened.
-- **Health, within 15 min** (planner's call, the spec's "N minutes"):
+- **Health, within 15 min:**
     - **primary:** `runuser -u <operator> … <checkout>/portcullis status --json` exits 0;
     - **worker:** `<checkout>/portcullis worker status --json` exits 0 and reports the agent `ready`;
     - **kubernetes:** the `--health` argument.
@@ -8849,7 +8849,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 | `POST /api/servers/{id}/hostcare/reboot` | `{"when": "now"\|"window", "code", "code_verifier", "nonce"}` (fresh sign-in, action `host.reboot_request`) | `202` `{"request_id"}`; `409` while off; `403` without a fresh sign-in | `host.reboot_request` (detail `when=<w> id=<id>`) |
 | `PUT /api/servers/{id}/hostcare/node` | `{"enabled": bool}` (kubernetes nodes only) | `204` | `host.node_enabled` |
 
-- **Kubernetes:** the settings are cluster-wide, one document in nodeadm, and nodes reboot one at a time anyway. `PUT …/settings` on any node's id writes the cluster's settings and is audited with `server=cluster`. Only on / off is per node (`…/node`). Planner's call.
+- **Kubernetes:** the settings are cluster-wide, one document in nodeadm, and nodes reboot one at a time anyway. `PUT …/settings` on any node's id writes the cluster's settings and is audited with `server=cluster`. Only on / off is per node (`…/node`).
 - `state` `stale` means `written_at` is more than 2 h old. `unreadable` means any read or decode failure. `off` means no status file, or kubernetes with the cluster or the node off.
 - **Hub control socket** (`hub hostcare …`, for the CLI): `cluster on|off`, `node <id> on|off`, `settings` (a settings doc on stdin, source `cli`), `status [--json]`. Audited as the same actions, with `actor` `cli:<user>`.
 
