@@ -60,24 +60,44 @@ sign-in is down), take many times longer than the core data needs. So:
   `MANIFEST.json` says `"app_backups": true`. Use it to carry a server's
   instance backups in one directory, for example when [moving to a new
   host](#moving-between-runtimes) without an off-host repository.
-- **`--offsite` uploads both**, as two snapshots: the core backup, then the
-  instance backups as their own snapshot (tag `portcullis-app-backups`, one
+- **`--offsite` uploads both**, as two snapshots, **the instance backups
+  first**: their own snapshot (tag `portcullis-app-backups`, one
   uncompressed tar of `backups/` streamed from the volume by a read-only
-  helper running as the Hub, never written to the host). restic deduplicates
-  the unchanged archives, so after the first run only new instance backups
-  are uploaded. Both carry the tag `backup=<backup name>` (the backup's
-  directory, also `MANIFEST.json`'s `name`), which pairs them. If the
-  instance backups' upload fails, `--offsite` fails: it never reports
-  success with them missing. The [scheduled backup](#schedule-systemd-timer)
-  runs `--offsite`, so it uploads both.
-- **A restore never deletes an instance backup already on the server.**
-  `hub_data` is replaced except its `backups/`, and whatever instance
-  backups the restored backup holds (the mail provider's archive, all of
-  them with `--with-app-backups`, or an older backup's) are added to it.
-  `restore --from-offsite` then adds the paired snapshot's files the same
-  way. If that snapshot is missing, the restore warns and goes on: the core
-  (sign-in) comes first. `--without-app-backups` skips it for a fast
-  core-only restore.
+  helper running as the Hub, never written to the host; the Hub's
+  unfinished work, `.staging*` directories and `*.partial` files, and links
+  are left out, and an archive the Hub deletes meanwhile is skipped), then
+  the core backup. restic deduplicates the unchanged archives, so after the
+  first run only new instance backups are uploaded. Both carry the tags
+  `backup=<backup name>` (the backup's directory, also `MANIFEST.json`'s
+  `name`) and `domain=<domain>`, which pair them. If the instance backups'
+  upload fails (restic keeps whatever it read, so that partial snapshot is
+  forgotten by its id), `--offsite` fails before the core goes up; if the
+  core upload fails, the run's instance-backups snapshot is forgotten. So a
+  core snapshot never exists without its pair, and `latest` always has one.
+  The [scheduled backup](#schedule-systemd-timer) runs `--offsite`, so it
+  uploads both.
+- **A restore only adds instance backups.** None already on the server is
+  deleted or rewritten: an archive of the same name (`<instance>/<UTC>.tar`,
+  so the same backup) is kept as it is. `hub_data` is replaced except its
+  `backups/`, and whatever instance backups the restored backup holds (the
+  mail provider's archive, all of them with `--with-app-backups`, or an
+  older backup's) are added to it. They are written as the Hub (uid
+  `10001`), never as root, and never through a link: a link named
+  `backups` is replaced by a directory, and an archive whose path crosses a
+  link already there is refused and named (the restore goes on, then exits
+  `1`). `restore --from-offsite` then adds the paired snapshot's files the
+  same way. If that snapshot isn't in the repository, the restore warns and
+  goes on: the core (sign-in) comes first. If restic fails looking it up or
+  reading it, that is an error: the core restore still goes on, and the
+  command exits `1` at its end. Both messages name the command that redoes
+  only that half, which adds the pair's files and touches nothing else (the
+  stack keeps running):
+
+  ```bash
+  ./portcullis restore --from-offsite <core snapshot> --app-backups-only
+  ```
+
+  `--without-app-backups` skips the pair for a fast core-only restore.
 
 App data in Hub-managed apps (their own `portcullis_*` volumes) is **not** part
 of the core backup.
@@ -121,7 +141,8 @@ are kept until you delete them.
   unfinished delete, the pre-restore backup of an unfinished restore, a
   running move's archive, or the one a pending core restore names. Copies
   already off the server (`--offsite`) or in `--with-app-backups` backups are
-  not touched. Archives of a
+  not touched, and a later core restore adds such a copy back (a restore
+  only adds instance backups). Archives of a
   deleted instance may be the only copy of its data: the list marks them
   **deleted**. The AI channel has no tool for this.
 
@@ -241,10 +262,16 @@ How the upload runs:
   `/portcullis-backup`, so all runs form one deduplicated, incremental
   series. The instance backups' snapshot of the same run has tag
   `portcullis-app-backups` and the path `/app-backups.tar` (restic's
-  `--stdin`); both carry `backup=<backup name>`. `backup --list --offsite`
-  lists the core snapshots; the retention applies to both series alike. A
-  backup made with `--with-app-backups` already holds them: no second
-  snapshot.
+  `--stdin`), and is uploaded first; both carry `backup=<backup name>` and
+  `domain=<domain>`, the pair. `backup --list --offsite` lists the core
+  snapshots. A backup made with `--with-app-backups` already holds them: no
+  second snapshot.
+- **Retention.** `BACKUP_KEEP_DAILY/WEEKLY/MONTHLY` apply to the core
+  series, grouped by host only (on Kubernetes each core snapshot keeps its
+  host path, so grouping by path would never prune); then every
+  instance-backups snapshot whose core snapshot is gone is forgotten by id,
+  and one `prune` follows. The two series always agree: every core snapshot
+  kept has its pair.
 
 `sftp:` and `rclone:` repositories are not supported: the container has
 neither SSH keys nor rclone. Use `rest:` with
@@ -317,14 +344,19 @@ What the service does:
 ./portcullis restore --from-offsite             # latest off-host snapshot
 ./portcullis restore --from-offsite 1a2b3c4d    # a specific one
 ./portcullis restore --from-offsite --without-app-backups   # the core only (fast)
+./portcullis restore --from-offsite 1a2b3c4d --app-backups-only   # only its instance backups
 ```
 
-`--from-offsite` restores the core snapshot, then adds its paired
-instance-backups snapshot (tag `portcullis-app-backups` and the same
-`backup=<name>`) to the Hub's instance backups, after the volumes and before
-the Hub starts; it never deletes one already there. A missing or unreadable
-paired snapshot is a warning, and the core restore goes on.
-`--without-app-backups` skips it. An older backup (no `app_backups` in its
+`--from-offsite` resolves the snapshot (`latest` included) to one core
+snapshot, restores it, then adds its paired instance-backups snapshot (tag
+`portcullis-app-backups` with the same `backup=<name>` and
+`domain=<domain>`) to the Hub's instance backups, after the volumes and
+before the Hub starts; it never deletes or rewrites one already there. A
+missing pair is a warning and the core restore goes on; restic failing on it
+is an error, the core restore still goes on and the command exits `1`.
+Either message names `./portcullis restore --from-offsite <core snapshot>
+--app-backups-only`, which adds only that pair's files later (nothing else
+is restored or stopped). `--without-app-backups` skips it. An older backup (no `app_backups` in its
 `MANIFEST.json`) holds its instance backups in `hub_data` and restores them
 from there, still without deleting the server's own.
 
@@ -343,7 +375,7 @@ says so). It saves the current `.env`, `secrets/` and `certs/` to
 2. **Empties `hub_secrets`.** The file-sharing apps are already down (above). The `hub_secrets` volume is removed and re-created with its labels and ownership (`10001:10001 0700`). After the restore the Hub voids every file-share password (reason `restore`, audited `credential.void_restore` per instance with the count): people create new ones on [My apps](hub.md#my-apps). The Hub starts again with the core, but never starts the apps taken down: the restore lists them, their drift shows them not running, and an admin starts each one again from the Hub. See [File Sharing](file-sharing.md#restores).
 3. Recreates the Postgres and Vault volumes, and `pg_restore`s the Keycloak database into the fresh Postgres.
 4. Initialises the fresh Vault with throwaway keys, then force-restores the raft snapshot, which brings back the original keyring. It installs the backed-up `secrets/` (deleting `secrets/domains/last-public-ipv*`, which belong to the old host; a live `acme-relax.env` is kept: it describes DNS caches, which a restore doesn't change) and recreates Vault, which auto-unseals with the **original** unseal key.
-5. Restores the LLDAP, Hub and ACME volumes (and the other backed-up volumes). `hub_data` (Kubernetes: `hub-backups`) keeps the instance backups already on the server; the backup's own are added ([above](#app-backups-and-the-core-backup)). Then it deletes group-gate's CRL order state (`crl-order.json` in `group_gate_data`; on Kubernetes in group-gate's volume, or in each HA replica's): the restored Vault numbers its revocation lists from the snapshot again, and the kept order would refuse them as rolled back. A restore starts that order fresh ([Certificates](../setup/certificates.md#revocation)). Every volume is tried; a deletion that fails is a warning naming the volume or claim and its manual removal, and the restore goes on. Until the file is deleted, group-gate may refuse the restored lists ("older CRL number" in its log) and certificates may not count. The warning prints the exact command: run that one. group-gate's image is the Rust binary alone (no shell, no `rm`), so nothing is run inside group-gate: the command deletes the file from the volume with a throwaway helper (the CLI's pinned helper image, as group-gate's uid `10003` and group `10001`, no network, no capabilities), then restarts group-gate:
+5. Restores the LLDAP, Hub and ACME volumes (and the other backed-up volumes). `hub_data` (Kubernetes: `hub-backups`) keeps the instance backups already on the server; the backup's own are added, a same-name archive kept as it is ([above](#app-backups-and-the-core-backup)). Then it deletes group-gate's CRL order state (`crl-order.json` in `group_gate_data`; on Kubernetes in group-gate's volume, or in each HA replica's): the restored Vault numbers its revocation lists from the snapshot again, and the kept order would refuse them as rolled back. A restore starts that order fresh ([Certificates](../setup/certificates.md#revocation)). Every volume is tried; a deletion that fails is a warning naming the volume or claim and its manual removal, and the restore goes on. Until the file is deleted, group-gate may refuse the restored lists ("older CRL number" in its log) and certificates may not count. The warning prints the exact command: run that one. group-gate's image is the Rust binary alone (no shell, no `rm`), so nothing is run inside group-gate: the command deletes the file from the volume with a throwaway helper (the CLI's pinned helper image, as group-gate's uid `10003` and group `10001`, no network, no capabilities), then restarts group-gate:
 
    - Docker / Podman: `docker run --rm --network none --user 10003:10001 --cap-drop ALL -v portcullis_group_gate_data:/data <helper image> rm -f /data/crl-order.json /data/crl-order.json.tmp && docker restart portcullis-group-gate-1` (`podman` the same way);
    - Kubernetes: a helper pod on the claim, like the one restore uses (restricted, no network, the volume's owner, the claim at `/vol`, the command `rm -f /vol/crl-order.json /vol/crl-order.json.tmp`), created from stdin with `kubectl --context <ctx> -n <namespace> create -f -`, waited for until it has `Succeeded`, then deleted; then `kubectl … rollout restart deploy/group-gate`. With HA, the same for each failed claim `data-group-gate-<n>`, then `kubectl … delete pod group-gate-<n>`. The pod's JSON is long; copy it from the warning.
@@ -491,10 +523,13 @@ are read and written:
 - **Instance backups** in the Hub work as on Docker; the Hub copies each
   PVC through one of its helper pods. They live in the `hub-backups` volume,
   which the local core backup leaves out (`hub_backups.tar.gz` only with
-  `--with-app-backups`); a restore unpacks one over `hub-backups` without
-  emptying it, and moves a Docker / Podman backup's instance backups from
-  `hub_data` into it the same way (refused, leaving them in `hub_data`, when
-  they don't fit next to what it holds).
+  `--with-app-backups`); a restore adds one to `hub-backups` without
+  emptying it (an archive of the same name there is kept), and moves a
+  Docker / Podman backup's instance backups from `hub_data` into it the
+  same way. Before anything is restored, it checks they fit: the bytes of
+  the archives not already in `hub-backups`, plus 5 % and 1 MiB, next to
+  what it holds, within its capacity. If not, the restore is refused with
+  nothing changed (grow the claim and restore again).
 - **`backup schedule`** adds `--offsite` when a backup destination is set,
   but still writes units that require `docker.service`.
   On a host without Docker, run `./portcullis backup --offsite` from your
