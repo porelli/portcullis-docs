@@ -8583,7 +8583,7 @@ Cap: **64 KiB** (all carriers; nodeadm's body cap). Pretty-printing is not used.
 | `reboot.reasons` | subset, in this order: `kernel` (running ≠ newest installed), `reboot_required_file` (`/var/run/reboot-required`), `needs_restarting` (`dnf needs-restarting -r` exit 1), `services` (needrestart lists services), `runtime_packages` (held runtime packages pending) |
 | `reboot.services` | ≤ 16 unit names, each ≤ 128 |
 | `reboot.scheduled.kind` | `auto` \| `requested` |
-| `reboot.postponed` | `null` \| `{"at", "until": <next window start>\|null, "reason", "text" ≤ 200}`; `reason` ∈ `operation_running`, `ops_file_stale`, `cli_lock_held`, `nodeadm_busy`, `backup_failed`, `window_ended`, `maintenance_refused`, `rate_limited`, `runtime_install_failed` |
+| `reboot.postponed` | `null` \| `{"at", "until": <next window start>\|null, "reason", "text" ≤ 200}`; `reason` ∈ `operation_running`, `ops_file_stale`, `cli_lock_held`, `nodeadm_busy`, `backup_failed`, `window_ended`, `maintenance_refused`, `rate_limited`, `runtime_install_failed`, `hold`, `reboot_missed` |
 | `reboot.hold` | `null` \| `{"since", "why" ≤ 200}` |
 | `reboot.last` | `null` \| `{"at", "by": "hostcare" \| "other", "result": "pending" \| "healthy" \| "unhealthy", "detail" ≤ 200}` |
 | `reboot.request` | `null` \| `{"id", "kind", "state": "accepted" \| "done" \| "refused" \| "expired", "text" ≤ 200}` |
@@ -8749,7 +8749,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 
 **When due**, inside the window, in order. Any failed step postpones (reason in brackets) and nothing later runs:
 
-1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
+1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with reason `hold` and `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
 2. **The rate limit.** At most one automatic reboot per 24 h (`rate_limited`). Planner's call: this is a second guard against a boot loop.
 3. **No operation running** (§21.5): `operation_running` / `ops_file_stale` / `cli_lock_held` / `nodeadm_busy`.
     - On a primary or worker, `hostcare` takes the CLI lock itself (`flock(LOCK_EX)` on `lock_file`, opened `O_NOFOLLOW`; created as the operator's file `0644` when missing) and holds it until the reboot. No `./portcullis` command can start in between.
@@ -8793,7 +8793,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 - **Healthy:** `reboot.last.result` becomes `healthy`, and the marker is removed.
 - **Unhealthy:** `reboot.last.result` becomes `unhealthy`, the hold is set (`why` names the failed check), and the marker is removed.
 - **A marker left over.** If the boot id changed but `post-boot` never ran, the next `run` does the post-boot step itself.
-- **A reboot that didn't happen.** If the marker is older than 1 h with the same boot id, the reboot failed to happen: postponed, `text` "the reboot did not happen".
+- **A reboot that didn't happen.** If the marker is older than 1 h with the same boot id, the reboot failed to happen: postponed with reason `reboot_missed`, `text` "the reboot did not happen".
 
 ### 21.14 The `hostcare` binary
 
