@@ -1726,13 +1726,13 @@ backends must never trust those headers (none of them reads them).
   limits. Core CI holds both values on both proxies and refuses any other
   CSRF variable name: oauth2-proxy silently ignores an env var that isn't
   `OAUTH2_PROXY_<option>`.
-- **`auth.<domain>/` goes to the Hub.** Keycloak answers its root with
+- **`auth.<domain>/` goes to the portal.** Keycloak answers its root with
   `/admin/`, the master realm's username and password login. oauth2-proxy's
   error page links `/oauth2/sign_in?rd=%2F`, so a sign-in from there used to
   end on that form. The core router `keycloak-root`
   (`` Host(`auth.<domain>`) && Path(`/`) ``, priority 20, no forward-auth,
   the enrol entrypoints like `keycloak`) redirects exactly `/` to
-  `https://hub.<domain>/` (`auth-root-redirect`, a fixed target, query
+  the portal `https://<domain>/` (`auth-root-redirect`, a fixed target, query
   dropped). The console paths (`/admin`, `/realms/master`) keep
   `keycloak-admin` behind `lldap_admin`.
 - **Session store.** See [below](#session-store-sessions): the refreshed

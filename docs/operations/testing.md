@@ -492,6 +492,13 @@ read-only there (`e2e-signin` mounts a copy's directory instead, which its test 
 too (Strong on `hub` / `people`). Every setup-link sign-in in them walks the
 step-up page with the shared `passkey_flow` helper of `e2e_login.py`; every caller states how many step-up pages it expects (one after a setup link, none for a later sign-in), and one more fails at once.
 
+`parallel_starts` in `e2e_login.py` holds the per-request CSRF cookies: with
+the forward-auth ticket dropped (Keycloak's session kept), two
+`/oauth2/start` requests in one browser context leave two distinct
+`_oauth2_proxy_<8>_csrf` cookies, and the first start's flow then signs in
+with no callback answering 400 or above. The workflow also fails when
+forward-auth's log has a `pkce_verification_failed` line.
+
 Scenarios:
 
 No user has a password and nothing is pre-assigned in Keycloak: the job
