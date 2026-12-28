@@ -378,6 +378,12 @@ Time Machine settings ([File Sharing](file-sharing.md)).
   host preparation. Manual `docker compose ...` commands bypass both
   `DOCKER_HOST` and the Podman overlays, so use `./portcullis` instead (or
   export what `runtime_export` sets).
+- **Healthcheck cadence.** Under Docker, core and app healthchecks run every
+  30 or 60 s, and every 2 s while a container starts (`start_interval`).
+  Compose refuses `start_interval` on Podman's compat API, so the Podman
+  overlays reset it: core keeps its earlier 5–15 s intervals, and the Hub
+  runs app checks every 5 s. Expect a little more CPU on health checks than
+  on a Docker host.
 - **A restarted `podman.socket`.** The two socket proxies keep the socket
   they started with. After `podman.socket` restarts they can't reach the
   engine and turn unhealthy; `./portcullis status` says so, and
