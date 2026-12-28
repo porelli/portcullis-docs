@@ -8776,6 +8776,20 @@ A fault fails as `bad_<leaf key>` (§21.1), except in `settings.effective` (§21
 - **A rise** is a higher `errors_count`, or, with a readable non-zero `last_error_time`, a lower count or a different time. So an e2fsck that resets the counter, followed by new errors, counts as a rise.
 - **No policy.** Kernel groups never drive policy: the reboot decision (§21.12) takes no kernel input.
 
+**EXT4 error lines.** An `EXT4-fs error (device <dev>): …` line carries text a process controls (a command name, a path), so the line alone is not enough.
+
+- **Confirmed by the counter.** The line counts only when the device's counters confirm it: a rise in `errors_count` or `last_error_time` (above), or, on a first reading, a non-zero `errors_count`. A line confirmed on a first reading is a classified line, so the group is critical at once.
+- **A rise no line explains** raises the device's `fs_readonly` group itself, at severity critical, with a fixed synthetic sample. This covers lines that were refused, ratelimited or not yet read.
+
+| Case | Sample |
+|---|---|
+| `errors_count` rose | `ext4 errors_count on <dev> rose from <a> to <b>` |
+| new errors after a reset (the count is not higher, `last_error_time` shows them) | `ext4 errors on <dev> after a reset: errors_count <a> to <b>` |
+
+Each is followed by ` (last error <time>)` when the time is readable and not `0`.
+
+- **Unreadable counter.** No EXT4 error line of that device counts, nothing is synthesised, and the record is left as it was.
+
 ### 21.7 Maintenance file (kubernetes only, nodeagent → hostcare)
 
 ```json
@@ -8864,7 +8878,7 @@ The same families come from all three sources, each labelled `server`. Each sour
 
 | Alert | Severity | Expression (shape) | for |
 |---|---|---|---|
-| `PortcullisHostFilesystemReadOnly` | critical | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="fs_readonly"} < 7*86400` | 0m |
+| `PortcullisHostFilesystemReadOnly` | critical | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="fs_readonly",severity="critical"} < 7*86400` | 0m |
 | `PortcullisHostHardwareError` | critical | the same with `category="machine_check"` | 0m |
 | `PortcullisHostRebootSoon` | critical | `portcullis_host_reboot_scheduled_timestamp_seconds{kind="auto"} - time() < 86400 and > 0` | 0m |
 | `PortcullisHostRebootPostponed` | critical | `portcullis_host_reboot_postponed == 1` | 0m |
@@ -8877,9 +8891,11 @@ The same families come from all three sources, each labelled `server`. Each sour
 | `PortcullisHostFailedUnits` | warning | `portcullis_host_check_severity{check="failed_units"} == 2` | 30m |
 | `PortcullisHostDiskErrors` | warning | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="io_error"} < 86400` | 0m |
 | `PortcullisHostCareStale` | warning | `time() - portcullis_host_status_timestamp_seconds > 3*3600` | 15m |
+| `PortcullisHostFilesystemErrorsRecorded` | warning | `time() - portcullis_host_kernel_error_last_timestamp_seconds{category="fs_readonly",severity="warning"} < 7*86400` | 0m |
 
 Notes (severity 1, `segfault` notes) never alert.
 
+- `PortcullisHostFilesystemErrorsRecorded` is the ext4 first reading (§21.6): errors recorded earlier are worth an email, not a critical alert. It is routed like the other warning alerts.
 - `PortcullisHostDiskErrors` alerts I/O errors at warning: a failing disk is among the things the owner must hear about.
 - `PortcullisHostCareStale` alerts when host care stops reporting. Otherwise a broken host care is silent.
 
