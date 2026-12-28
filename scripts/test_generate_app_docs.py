@@ -114,6 +114,17 @@ class LogoTest(unittest.TestCase):
         with self.assertRaisesRegex(gen.AssetError, "over"):
             gen.logo_lines(self.app(), self.out, lint)
 
+    def test_logo_cap_is_256_kib(self):
+        # The contract's cap (§3): 256 KiB - 1 and exactly 256 KiB are copied.
+        self.assertEqual(gen.LOGO_MAX, 262144)
+        for n in (gen.LOGO_MAX - 1, gen.LOGO_MAX):
+            with self.subTest(n=n):
+                data = GOOD_SVG[:-6] + b" " * (n - len(GOOD_SVG)) + b"</svg>"
+                self.assertEqual(len(data), n)
+                (self.tdir / "logo.svg").write_bytes(data)
+                gen.logo_lines(self.app(), self.out, lint)
+                self.assertEqual((self.out / "logos" / "app.svg").read_bytes(), data)
+
     def test_hostile_credit_is_text(self):
         (self.tdir / "logo.svg").write_bytes(GOOD_SVG)
         (self.tdir / "logo.svg.license").write_text(
