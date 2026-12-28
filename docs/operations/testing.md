@@ -497,7 +497,8 @@ the forward-auth ticket dropped (Keycloak's session kept), two
 `/oauth2/start` requests in one browser context leave two distinct
 `_oauth2_proxy_<8>_csrf` cookies, and the first start's flow then signs in
 with no callback answering 400 or above. The workflow also fails when
-forward-auth's log has a `pkce_verification_failed` line.
+forward-auth's log has a line matching `pkce.verification.failed` (case
+ignored: Keycloak's "PKCE verification failed" as oauth2-proxy logs it).
 
 Scenarios:
 

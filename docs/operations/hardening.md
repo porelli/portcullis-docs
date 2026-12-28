@@ -1718,7 +1718,7 @@ backends must never trust those headers (none of them reads them).
   overwrote each other. For example, the UI's pollers hit an expired session
   next to the page load, and the sign-in the person finished then sent
   another start's PKCE verifier: Keycloak refused the code exchange
-  (`pkce_verification_failed`) and the callback answered 500. Each cookie is
+  ("PKCE verification failed") and the callback answered 500. Each cookie is
   about 380 bytes and lives 15 minutes (`cookie_csrf_expire`). On the main
   domain it is sent to every `<domain>` host, so the limit removes the oldest
   beyond 8 when a new one is set (at most 9 at once, about 3.5 KB). Without a
