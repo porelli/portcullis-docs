@@ -60,7 +60,7 @@ exactly as on a real install. Every step drives the stack through
     - certificate binding by issuer (contract §4): `test_browser_leaf_never_binds_yubikey` (amr `mtls`, a leaf issued by the browser CA with the user's CN → no `yubikey_cert`), `test_yubikey_leaf_binds_only_yubikey`, `test_browser_cert_binds_with_file` (and nothing while `browser_cert` is off), `test_equal_or_missing_ca_files_count_nothing`
     - revocation of both kinds: `test_revoked_browser_cert_denied_by_pki_file_crl` (a serial only in the `pki_file` delta CRL → 403 on any host), `test_crl_lists_union` (both full and both delta CRLs and the serial file)
     - the opened log: `test_opened_log_first_request_per_session_host` (one line per session and host, the exact fields, `act` `""`, `ua` ≤ 256, file mode 0640; an unwritable directory still allows the request and counts `group_gate_opened_log_failures_total`)
-    - the host's template: `core` for core hosts (missing → deny; `hosts` entries ignored), the Hub's core template for `auth.<domain>` (missing → deny), the portal checks its own; `enroll` is reserved but not gated (`test_enroll_not_gated_but_reserved`); the Sign-in paths on people.&lt;domain&gt; take any switched-on method only for exactly `/signin`, `/api/me/signin`, `/api/me/signin/…` and `/static/…` after normalising (`test_signin_paths_exact_after_normalising`: `/signin/../api/directory`, `/static/../api/directory`, `/api/me/signinx`, `/api/me/signin%2F..%2Fapps`, `/Signin` and the same paths on `hub.<d>` or an app host get the host's template; `test_signin_paths_any_switched_on_method`), and the new UI's Sign-in paths of contract §4 (`/signin/` and its three RSC payloads, `/_next/static/…`, `/theme-init.js`, `/freshauth-callback.js`, `/api/session`; the four Stop paths only when impersonated: group-gate's `tests/paths.rs` `new_ui_signin_paths_exact_after_normalising`, `new_ui_signin_paths_refused`, `new_ui_imp_signin_paths`; the six recorded `paths.json` answers they flip, allow-side only, are listed in `tests/vectors/signin_new_ui_flips.json`); the membership checks first (a non-member with an unmet template gets the plain group 403, no page or `X-Stepup-URL`); the request metric's `result` `stepup` / `needs_stronger` / `present_certificate`
+    - the host's template: `core` for core hosts (missing → deny; `hosts` entries ignored), the Hub's core template for `auth.<domain>` (missing → deny), the portal checks its own; `enroll` is reserved but not gated (`test_enroll_not_gated_but_reserved`); the Sign-in paths on people.&lt;domain&gt; take any switched-on method only for exactly `/signin`, `/api/me/signin`, `/api/me/signin/…` and `/static/…` after normalising (`test_signin_paths_exact_after_normalising`: `/signin/../api/directory`, `/static/../api/directory`, `/api/me/signinx`, `/api/me/signin%2F..%2Fapps`, `/Signin` and the same paths on `hub.<d>` or an app host get the host's template; `test_signin_paths_any_switched_on_method`), and the Sign-in paths of the pages ([contract §4](../guides/integration-contracts.md#4-policy-file-hub-group-gate), "Sign-in paths of the pages": `/signin/` and its three RSC payloads, `/_next/static/…`, `/theme-init.js`, `/freshauth-callback.js`, `/api/session`; the four Stop paths only when impersonated: group-gate's `tests/paths.rs` `new_ui_signin_paths_exact_after_normalising`, `new_ui_signin_paths_refused`, `new_ui_imp_signin_paths`; the six recorded `paths.json` answers they flip, allow-side only, are listed in `tests/vectors/signin_new_ui_flips.json`); the membership checks first (a non-member with an unmet template gets the plain group 403, no page or `X-Stepup-URL`); the request metric's `result` `stepup` / `needs_stronger` / `present_certificate`
     - the pages: present-certificate for both kinds (no `X-Stepup-URL`; `test_step_up_never_asks_held_cert_method`), the step-up candidate rules (`pc_method` = the first set-up candidate, `passkey` for an unknown person with two or more passkey kinds, never a certificate method whose amr the session holds), links to the Sign-in page (`test_pages_link_to_signin_page`: every "Set up …" and "Sign-in methods" href is `https://people.<d>/signin`; `test_no_enroll_links`: no `enroll.` and no `/self` on the portal), the needs-stronger copy word for word as the Keycloak extension's (`portcullis-needs-stronger.ftl`), every value escaped, no refresh, CSP
     - `oauth2-proxy/alpha.yaml`: `loginURLParameters` are exactly `pc_method` (the seven method ids and `passkey`), `kc_idp_hint`, `prompt`; no `acr_values`
     - step-up URLs (`/oauth2/start?pc_method=<method>`): `auth.<domain>` for main-domain and core hosts, the host itself with `rd=/` for extra-domain hosts; attribute headers and the public guard on extra-domain hosts; the portal shows only URLs on the main domain and the portal file's `domains`, and `SafeUrlTest` holds its URL check (contract §10 "Core's portal"): ordinary URLs kept unchanged; `\`, every C0 control and DEL, Unicode spaces, full-width dots / slashes / backslashes, percent-encoded hosts (`%5C`, `%2F`, `%2E`, `%40`), userinfo, `[…]`, empty / oversized ports, empty labels and trailing dots dropped
@@ -604,8 +604,9 @@ a setting's variable (`ECHO_STOP_GRACE`) are refused with `400`, the reset
   request `409`, the op record ends ok (Traefik keeps its default timeouts);
 - `domains_dns_panel`: in Settings → Network → Domains, the **DNS** button of
   `team-b.test` opens its [DNS panel](hub.md#the-dns-panel); every `caa`
-  row's status is `ok` and the CAA line says "would issue: yes" (the
-  e2e-instances domains override sets `DNS_CAA_ISSUER=pebble.test`).
+  row's status is `ok` and the CAA line's **Would issue now** reads "yes" (the
+  e2e-instances domains override sets `DNS_CAA_ISSUER=pebble.test`). The test
+  opens `/settings/?section=network` directly.
 
 Finally, on the real daemon: backup (the helper image pulled by digest,
 helpers removed), the typed-id delete (refusals first, then containers,
@@ -835,8 +836,13 @@ restored policy). In order:
     - **`signin_page_reachable_weak`:** password on, pat (a password only —
       bob has a YubiKey certificate, so `people.<d>` would offer him a
       step-up) signs in with a wrong password once, then his own:
-      `/signin` and `/api/me/signin` answer `200`; `/api/directory` gets
-      `#needs-stronger`; raw, unnormalised paths sent with `http.client`
+      `/signin` answers `308` to `/signin/`, which loads with every
+      `/_next/static/` script and stylesheet it asks for; `/theme-init.js`,
+      `/freshauth-callback.js`, `/api/session`, `/signin/__next._tree.txt`
+      and `/api/me/signin` answer `200`; `/__next._tree.txt`, `/people/`,
+      `/my-apps/__next._tree.txt`, the Stop page and its payloads (not
+      impersonated) and `/api/directory` get `#needs-stronger`; raw,
+      unnormalised paths sent with `http.client`
       (the path written as is: `/signin/../api/directory`,
       `/api/me/signin/../../directory`, `/static/../api/directory` → `403`
       `#needs-stronger`; encoded dots, slashes and backslashes → refused,
@@ -905,8 +911,8 @@ restored policy). In order:
       alice has one, with the impersonator.
     - **`imp_banner_everywhere`:** `You are signed in as alice (by root) ·
       reason “checking quota” ·` … `min left` with a Stop control on the
-      portal, on people.&lt;d&gt;'s My apps and `/signin` (after
-      `impersonation.js` ran), on a group-gate needs-stronger page and on
+      portal, on people.&lt;d&gt;'s My apps and `/signin` (once
+      the banner has drawn), on a group-gate needs-stronger page and on
       the extension's page.
     - **`imp_call5`:** an app on `e2e-cert` opens only while root's YubiKey
       certificate is presented; with alice's certificate it shows the
@@ -915,10 +921,13 @@ restored policy). In order:
     - **`imp_people_read_only`:** `PUT /api/me/signin/password`,
       `POST /api/me/signin/browser-certificates` and
       `DELETE /api/me/ai/connections/x` get `403` "not while you are signed
-      in as someone else: Stop first"; `GET /api/me/apps` is `200`.
+      in as someone else: Stop first"; `GET /api/me/apps` is `200`, and so
+      are the Stop page `/impersonation/stop/` and its payloads.
     - **`imp_signin_page_read_only`:** the impersonating browser's
       `/signin` says "Changes are off while root is signed in as you." and
-      offers no action (no `[data-msi-act]` element).
+      draws only read-only actions (`hist-reload`, `hist-more`,
+      `panel-close`, `pem-download`; any other `data-msi-act` fails) and no
+      "+ Add".
     - **`imp_ai_refused`:** the CI AI client's authorize in this browser
       shows `#impersonating` and issues no code; a token minted
       for alice before the start still works through `mcpclient`.
@@ -947,7 +956,8 @@ restored policy). In order:
       `sign-out-bar-signin`); a link from another page to
       `/oauth2/sign_out?rd=…` (a cross-site navigation) shows the
       confirmation and her ticket still answers `202` at `/oauth2/auth`;
-      Sign out on the Sign-in page lands on the Signed out page
+      Sign out on the Sign-in page (an item of the `#who` user menu) lands on
+      the Signed out page
       (`sign-out-signed-out`), the old `_oauth2_proxy` ticket then gets
       `401` there and `echo-std` redirects to sign-in, her Keycloak session
       is gone, and **Sign in again** goes to sign-in.
@@ -1048,7 +1058,7 @@ The cases, in this order:
 | `replay_refused` | the same code on two sign-ins in one time step: the second is refused |
 | `window` | the previous step's code (−30 s) accepted, a −90 s one refused |
 | `fresh_one_code` | under `people` = `e2e-otp` the Hub's `fresh_auth` carries `pc_method=totp`; Keycloak asks for the password, then the code, in one authentication (`LOGIN` `pc_methods` `password,totp`) → `pc_fresh=totp` with `pwd` in `amr`; that proof sets pat's password; a password-only fresh proof → `403` |
-| `add_replace_rename_remove` | the Sign-in page's popups with real Keycloak and a virtual key: **+ Add** ("Sign out other sessions" unticked, on the page and after the manual-key re-render), **Replace** (`CONFIGURE_TOTP:<id>`: the box ticked, submitted ticked; the new code works, the old one is refused), rename (`404` for a passkey id), **Remove** (`delete_credential:<id>`, whose re-authentication never offers a code alone) |
+| `add_replace_rename_remove` | the Sign-in page's popups with real Keycloak and a virtual key: **+ Add** ("Sign out other sessions" unticked, on the page and after the manual-key re-render), **Replace** (`CONFIGURE_TOTP:<id>`: the box ticked, submitted ticked; the new code works, the old one is refused), rename (`404` for a passkey id), **Remove** (confirmed in an in-page dialog, then `delete_credential:<id>`, whose re-authentication never offers a code alone) |
 | `fourth_refused` | at 3 the page offers no "+ Add"; a hand-made fourth is refused |
 | `history_method_entries` | exactly one added / replaced / removed entry per change (none from `LOGIN` events) |
 | `root_impersonating_pat` | root (his security key from `./portcullis invite root`, then the start route with a fresh security-key proof) signed in as pat: `echo-otp` shows the impersonation's needs page (no step-up), and a hand-made `CONFIGURE_TOTP` is refused ("Not while you are signed in as pat."), nothing stored |
@@ -1183,6 +1193,7 @@ uploads `e2e-folders-artifacts`: logs, API answers, the tree and
 
 - Setup: connect_address, the port on 127.0.0.1, two shared folders (`/srv/e2e-family`, `/srv/e2e-backups`), four shares each added with the one-step add and saved as the whole order — Family (readers office_milan, writers users_samba), Archive (read-only, the family folder), Backups (Time Machine, 10 GiB per person, its own folder), Lan (allowed networks 10.77.0.0/24) —, their folders assigned by setting address, testparm hardening, each share at `/shares/<id>` (Backups at `/shares/<id>/%u`), Archive's mount read-only.
 - Sign-in via setup links (alice, bob, carol); fresh auth popup flow (COOP, the authorize parameters, the password once, replay refused).
+- The cards are on `/my-apps/`; the password is shown in an in-page dialog, and a native browser dialog is a failure.
 - SMB3 sessions: alice lists Backups (her own subfolder `<uid>:<folder gid>` 0700), bob and carol list Home and Family, carol writes as `<uid>:<folder gid>`, encryption required.
 - Per share: Archive refuses a writer's write, Lan refuses the gateway's client, bob's Backups subfolder doesn't show alice's files; Lan widened to 172.16.0.0/12 lets carol in and, with her session open, the hook reports `share_filter_ineffective`; narrowed again, her open session is ended.
 - Revocation: hub-made ≤ 10 s, LLDAP-direct ≤ 75 s, writer demoted ≤ 4 s (session gone, login refused).
@@ -1214,11 +1225,11 @@ attempts, each noted in the job summary. **Nothing leaves the runner:** outbound
 fake zone's. `tests/e2e/e2e_mail.py` runs, in order:
 
 - **setup**: people in and out of `mail_users`, the list `team`, every account answering RCPT, DKIM Ed25519 and RSA active for both domains (`./portcullis mail rotate`), and the mail passwords created on the Sign-in page (fresh-auth popup, shown once).
-- **17 admin_view_end_to_end** (first, while `stalwart` is wired): root opens the read-only admin view from the Hub's Mail tab (`#apps/stalwart/mail`, **Open … admin (read-only)**). The start page takes the ticket over its MessageChannel and posts it. Stalwart's web admin shows its sign-in form, the test types any name, the view answers discovery, sign-in and token, and a JMAP read answers 200 (screenshots `admin-view-<leg>-signin` / `-readonly`). Then, in a fresh context with root's cookies, `https://mail.<d>/` first (no HTTPS router: Traefik's `default` TLS options) and the view after it, in Chromium and in WebKit (`E2E_WEBKIT=1`; CI installs Playwright's WebKit). In every leg `admin_view_problems` must find nothing: no 421 or 403 anywhere, every step answered (contract §5 "TLS tier per host": a 421 there means the core pages' options aren't Traefik's `default`).
+- **17 admin_view_end_to_end** (first, while `stalwart` is wired): root opens the read-only admin view from the Hub's Mail tab (`/apps/instance/?id=stalwart&tab=mail`, **Open … admin (read-only)**). The start page takes the ticket over its MessageChannel and posts it. Stalwart's web admin shows its sign-in form, the test types any name, the view answers discovery, sign-in and token, and a JMAP read answers 200 (screenshots `admin-view-<leg>-signin` / `-readonly`). Then, in a fresh context with root's cookies, `https://mail.<d>/` first (no HTTPS router: Traefik's `default` TLS options) and the view after it, in Chromium and in WebKit (`E2E_WEBKIT=1`; CI installs Playwright's WebKit). In every leg `admin_view_problems` must find nothing: no 421 or 403 anywhere, every step answered (contract §5 "TLS tier per host": a 421 there means the core pages' options aren't Traefik's `default`).
 - **1 exchange_both_ways**: the remote's `Authentication-Results` show `dkim=pass` for an Ed25519 and an RSA signature, `spf=pass` and `dmarc=pass`; mail from the remote arrives; the remote's DMARC aggregate report reaches `dmarc-reports@` and shows in `GET /api/mail/checks`.
 - **2 enrolled_domain_alias**: a person receives at and sends as their `team-b.test` address.
 - **3 gtube_rejected_at_data**: GTUBE in the Subject is refused with `550 5.7.1` at DATA; a message scoring between the thresholds lands in Junk with `X-Spam-*` (`between_thresholds_to_junk`).
-- **4 mail_password_flow**: shown once and nowhere after the dialog; IMAP 993, SMTP 465 and 587 work; the LLDAP password fails IMAP and the mail password fails LLDAP; the management listener answers `404` from another address and a method-level `forbidden` from the adapter's own; the sixth password is `409`.
+- **4 mail_password_flow**: shown once and nowhere after the dialog; IMAP 993, SMTP 465 and 587 work; the LLDAP password fails IMAP and the mail password fails LLDAP; the management listener answers `404` from another address and a method-level `forbidden` from the adapter's own; at five passwords **+ New mail password** is disabled with a note, and the sixth create is `409`. A native browser dialog in this flow is a failure.
 - **8 members_only_list**, **9 postmaster_to_admins**: the remote can't post to the members-only list (`550 5.7.1` at RCPT), a member can; `postmaster@` reaches the administrators.
 - **5 revoke_within_8s**, **6 leave_ends_idle_session**, **7 recreated_username_fresh_mailbox**: an IMAP session fails within 8 s of the revoke; an IDLE session fails within 8 s of the person's removal from `mail_users`, whose address then gets `550 5.1.1`; a username deleted and created again gets an empty mailbox, the old passwords fail, and `former-<old uuid>` is listed.
 - **13 wiring_guards**: wiring `mail-fake` (from a CI-only source) is refused without a fresh proof (403), with a wrong typed id (400), for an AI / MCP actor (403) and for a delegate (403); with all of them it succeeds.
@@ -1381,7 +1392,7 @@ SDK (pinned in its `go.mod`):
    This proves the apps refuse the MCP token; that the gate never forwards it
    rests on mcp-gate's unit tests.
 5. `destructive_confirmation`: root's `delete_instance` on `hub.<d>/mcp` →
-   the confirmation link; bob can't open it; root types the id and touches a
+   the confirmation link; bob gets `404` from `GET /api/me/confirmations/<id>`, which answers `200` to root (`/confirm/<id>` itself is a `303` for any well-formed id); root types the id and touches a
    fresh passkey → approved; the retry runs, a second one needs a new
    confirmation; audited `via: ai` with the client and the confirmation id.
 6. `aggregate_lists`: on `mcp.<d>` carol sees `gitea__*`, `grafana__*` and
@@ -1391,7 +1402,7 @@ SDK (pinned in its `go.mod`):
    restart, a companion host answers `404` (its router is gone with the app),
    which fails closed too.
 8. `companion_confirmation`: alice's `label_write` `delete_repo_label` → a
-   `people.<d>` confirmation (typed check: the instance label); bob `404`;
+   `people.<d>` confirmation (typed check: the instance label); bob `404` on its `/api/me/confirmations/<id>` (alice `200`);
    approved → runs once with the canonical arguments; changed arguments → a
    new one; the access log's `confirmation_id`.
 9. `url_elicitation_2026`: with URL elicitation declared, a 2026-07-28 call
@@ -2639,16 +2650,34 @@ template.
 
 Triggers: pushes to `main`, tags `v*`, and pull requests. Every action is
 pinned by commit SHA.
-A `workflow_dispatch` with `-f runner=builder` runs the `test` job on the
-dev builder's ephemeral runner (see [the self-hosted builder
+A `workflow_dispatch` with `-f runner=builder` runs the `ui` and `test` jobs
+on the dev builder's ephemeral runner (see [the self-hosted builder
 runner](#the-self-hosted-builder-runner-runner-builder)); `build` always
 runs on GitHub.
 
-- **`test`**:
+- **`ui`** (the Next.js UI, the npm workspace in `ui/`): `npm ci
+  --ignore-scripts` from the committed lockfile, the lockfile guard, the
+  generated API types against `api/openapi.yaml`, typecheck, lint, the Vitest
+  tests and `npm run build` (step "build (both exports, CSP manifests,
+  check-dist)": the three exports `hub`, `people` and `vpn`, their CSP
+  manifests, the off-VPN check of the `vpn` export and `check-dist`).
+  `check-dist` requires, among others, the no-referrer meta first in every
+  exported page's `<head>` (then the fresh-auth callback and theme scripts),
+  the logo set in the `hub` and `people` exports, and each export under its
+  size ceiling: `MAX_BYTES` in `ui/scripts/dist-size.mjs` (the cutover's
+  measurements × 1.25; an app without a ceiling of its own fails). It
+  uploads `ui/dist` for `test`; the image builds its own in the Dockerfile's
+  `ui` stage.
+
+- **`test`** (after `ui`, with `PORTCULLIS_UI_REQUIRE=1`, so a missing UI
+  build fails instead of skipping):
     - `gofmt -l .` must be empty
     - `go vet ./...`
-    - `go test -race -count=1 ./...` (after installing `acl`, so the ACL
-      codec is checked against the kernel's `setfacl` bytes)
+    - **UI routes, nav and legacy links:** `go test -count=1
+      ./internal/httpapi/ -run 'Legacy|Nav|NewRoute|NoHash|OldPagesGone'`
+      first, as a fast check (the next step runs them again)
+    - `go test -race -count=1 -timeout 25m ./...` (after installing `acl`, so
+      the ACL codec is checked against the kernel's `setfacl` bytes)
     - **folderfix root tests:** `sudo go test -tags fixerroot
       ./internal/folderfix/` runs the shared-folder fixer as root on real
       files: ACLs, setgid, `must_own`, hard links, setid files, file
@@ -2663,20 +2692,29 @@ runs on GitHub.
       every capability dropped in turn (each mode needs exactly its set);
       and the Hub finding its own container ID from its mountinfo.
     - `go build ./cmd/hub`
+    - **UI suite (Playwright)** (`ui/e2e`): the browsers come from the
+      `@playwright/test` version `ui/` pins (step "install ui + Playwright
+      browsers": `npm ci --ignore-scripts` in `ui/`, then `npx playwright
+      install --with-deps chromium webkit firefox`), and
+      each engine runs at phone (390×844) and desktop (1440×900) size against
+      the fixture Hub (`TestUIFixtureHub`, `HUB_DEV=1`, the `ui` job's
+      exports). A console error or a CSP violation fails it; axe checks both
+      themes.
 
     The unit tests cover validation, strict route parsing, the policy-file
     writer (collisions, deny group, snapshots, `expiring` array, `user-attributes.json`), middleware (proxy secret, CSRF), per-app locking, reconcile/drift, the Engine API client, the LLDAP client (GraphQL + LDAP Password Modify), the Keycloak client (attribute mappers), the rule parser, and the directory service (users, groups, fields, rule evaluator, exceptions, expiries, CSV import, delegated permissions, protected accounts parity).
     New packages: `internal/rules` (rule parser and evaluator), `internal/directory` (users, groups, fields, permissions, import, audit).
     `TestRealTemplates` loads a sibling `portcullis-templates` checkout if present.
     The build's core step (the same-named branch of core and the templates, else main) runs `TestRealTemplates`, `TestCore*Complete`, `TestHelperImagePinned`, the `*VectorsCopy` tests, `TestVectorsInSync` and the nodeagent's `*CoreFixture` tests (core's mesh input chain and k3s server flags); `TestCoreNamesComplete` renders core's chart with core's pinned helm (installed by the step) and holds `kubeHACoreNames` to it both ways, and fails when `PORTCULLIS_CORE_DIR` is set but the compose file, the chart or helm is missing.
-    `TestPeopleListenerHasNoAppRoutes` checks that the people listener registers exactly the directory routes plus the nine caller-only My apps routes (`GET /api/me/apps`, `PUT` and `DELETE /api/me/apps/{instance}/values/{key}`, `POST` and `DELETE /api/me/apps/{instance}/credentials/{key}`, `GET /api/me/ai`, `DELETE /api/me/ai/connections/{client}`, `GET /confirm/{id}`, `POST /api/me/confirmations/{id}`), and no app/policy/drift/compose/settings/Docker routes.
-    **Signing in as someone else** is tested in `internal/hub/impersonation*_test.go` (the start rules and refusal texts, the published file, stop, expiry, the apps opened and the person's notice), `internal/httpapi/impersonation_test.go` and `middleware_test.go` (the routes and the read-only rule), `webui_impersonation_test.go` (the banner, the Stop page, the Sign-in tab's dialog and the Settings switch) and `internal/signinhistory/impersonation_test.go` (the history entries).
+    `TestPeopleListenerHasNoAppRoutes` checks that the people listener registers only the allowlisted routes (for example the directory routes, the caller-only routes of [contract §5.1](../guides/integration-contracts.md#51-people-subdomain-new), `GET /api/session`, the `/vpn/api/` fallback and the export at `/`), with no app/policy/drift/compose/settings/Docker route, and that the people and VPN exports share no page with the Hub's beyond the shared files. Tests also cover the JSON `405` / `404` under `/api/` and `/vpn/api/`, that the Hub hands out no `#…` link (`TestNoHashLinksEmitted`), and that every `#…` link the Hub used to hand out resolves through `ui/packages/routes/legacy.json` to a built page (the frozen list `legacy-emitted.json`). `TestOldPagesGone` checks that the old UI's pages and assets are gone on both listeners (an old asset such as `/static/…` is the export's `404` page, `/signin` and `/impersonation/stop` the export's `308`, an old confirmation link the `303` to the export's page), `TestHubUIEnvIgnored` (`cmd/hub`) that `HUB_UI` is never read, whatever its value, and `TestPagesMetaNoReferrer` (`ui/`) that every HTML file of the three embedded exports, as the handler serves it, starts its `<head>` with the no-referrer meta and has no other referrer meta (skipped without a build unless `PORTCULLIS_UI_REQUIRE=1`). The `ui` package's handler tests cover the export's answers: the `404` page for an unknown path whatever the method, `405` with `Allow` for a file, the CSP and `X-Frame-Options: DENY` on every page.
+    **The UI** is tested in `ui/` with Vitest (components, pages, the route table, the build scripts) and in `ui/e2e` with Playwright (above).
+    **Signing in as someone else** is tested in `internal/hub/impersonation*_test.go` (the start rules and refusal texts, the published file, stop, expiry, the apps opened and the person's notice), `internal/httpapi/impersonation_test.go` and `middleware_test.go` (the routes and the read-only rule), the `ui/` tests (the banner, the Stop page, the person page's dialog and the Settings switch) and `internal/signinhistory/impersonation_test.go` (the history entries).
     **AI support** is tested per package: `internal/aigate` decodes and re-encodes the shared §15.4 vector byte for byte (the same files as mcp-gate's `internal/config/testdata/`); the gate files (populations, clients, fail-closed rebuilds), the credential store (`TestHubHoldsNoAgeIdentity`: no Hub code can decrypt), mint and revoke (single flight, exit 3, leavers, `app_oauth` records), the switches, the confirmations, the Keycloak AI clients against the `kctest` realm, and the Portcullis MCP: every tool's twin both ways (`TestAdminToolsSameAsHTTP`, `TestPeopleToolParity`), no secret argument name (`TestNoSecretArgNames`), no token echoed by any tool (`TestTokenNotEchoed`), the per-call classes. `TestLiveAIObjects` runs the AI client checks against a real Keycloak when `PORTCULLIS_KEYCLOAK_LIVE_URL` and `PORTCULLIS_KEYCLOAK_LIVE_WIPE=portcullis` are set (not in CI; it wipes realm `portcullis`).
-    **Docs copies.** The Hub ships some pages of this site as MCP resources (`portcullis://docs/<name>`), committed under `web/docs/` (`web/docs/sync.sh`: `integration-contracts.md`, `hub.md`, `auth-policies.md`, `groups.md`, `backups.md`, `file-sharing.md`, `ai.md`, `servers.md`, `connect-your-ai.md`, `ssh-access.md`, `high-availability.md`). After changing one of them here, run `PORTCULLIS_DOCS_DIR=<docs checkout> go generate ./web` in the Hub and commit; `TestDocsCopiesInSync` fails on drift when `PORTCULLIS_DOCS_DIR` is set (CI doesn't set it). A new page goes into both `sync.sh` and `docsPages` in `web/web_test.go`.
+    **Docs copies.** The Hub ships some pages of this site as MCP resources (`portcullis://docs/<name>`), committed under `internal/mcpdocs/` (`internal/mcpdocs/sync.sh`: `integration-contracts.md`, `hub.md`, `auth-policies.md`, `groups.md`, `backups.md`, `file-sharing.md`, `ai.md`, `servers.md`, `connect-your-ai.md`, `ssh-access.md`, `high-availability.md`). After changing one of them here, run `PORTCULLIS_DOCS_DIR=<docs checkout> go generate ./internal/mcpdocs` in the Hub and commit; `TestDocsCopiesInSync` fails on drift when `PORTCULLIS_DOCS_DIR` is set (CI doesn't set it). A new page goes into both `sync.sh` and `docsPages` in `internal/mcpdocs/mcpdocs_test.go`.
     The harness also serves AI fixtures (the Hub listener has its own fake fresh-auth verifier at `/harness/authorize`, signing in as root, for the admin confirmation page): an app with token and identity-header companions, an `app_oauth` app, a fake connections store and access log, and the people MCP switched off for one user (no card).
     The settings code is tested per package: the template settings validator, the setting types (parsing, rendering, resolution), the delivery engine (data files, claims, headers, hooks, reload, debounce, stale runs), person-entered values (uniqueness, population, purges, the refused-save limit) and the settings API (admins only, secrets never returned).
-    A build-tagged harness (`go test -tags harness -run TestHarness -timeout 0 ./internal/httpapi`) serves the UI on `127.0.0.1:18888` (and the people page on `:18889`) against in-memory fakes, for checking the panels in a browser.
-    **Branding.** `TestBrandingCopies` (`web/web_test.go`) pins each embedded icon, the web manifest and `mark.svg` (= `concept-1-mark-dark.svg`) to its branding-source sha256; `TestPagesCarryBranding` checks that each HTML page links the favicon set and the manifest and has the mark in its `<h1>`; `TestStaticContentTypes` checks the `.svg`, `.png`, `.ico` and `.webmanifest` content types (with `nosniff`) on both listeners.
+    A build-tagged harness (`go test -tags harness -run TestHarness -timeout 0 ./internal/httpapi`) serves the UI on `127.0.0.1:18888` (and the people page on `:18889`) against in-memory fakes, for checking the panels in a browser (after `make ui`, or `cd ui && npm run build` once `ui/node_modules` is installed: it serves the embedded exports).
+    **Branding.** `ui/scripts/branding.mjs` pins the sha256 of each icon, the web manifest and `mark.svg` (= `concept-1-mark-dark.svg`) of the `hub` and `people` apps (the images are the branding source's bytes; each app's `site.webmanifest` is its own), `ui/scripts/branding.test.mjs` (Vitest) checks the apps' `public/` copies against it, and `check-dist` requires them in both exports.
     **Rootless Podman** is tested in `internal/idmap` (the `uid_map` parser and its shapes), `internal/docker` (the runtime guard: retries until verified, a mismatch is permanent, the guarded transport passes only `/_ping` and `/version` before that, Podman's extra event actions are ignored), `internal/compose` (refuses while unverified, its own version check passes), `internal/folderfix` (the consistent mapping allowed, host ids in reports, unmapped owners counted and refused per path, the SELinux label), `internal/hub` (the fixer gate per runtime, the Podman container-id roots, the create, enable and restore-as refusals, the SELinux relabel of template binds), `internal/templates` (`RootlessCompat` against the shared vectors; with `PORTCULLIS_TEMPLATES_DIR` set, every real template against `tests/runtime.txt`), `internal/doctor` (the five kinds, silent under Docker) and `internal/httpapi` (`GET /api/runtime`, `get_runtime` in `TestAdminToolsSameAsHTTP`, the `503` mapping, the Marketplace badges).
     **Kubernetes** is tested in `internal/runtime/kube` (the translation, the ingress conversion, NetworkPolicies, helpers, the guard and its self-test, the admission vectors in CEL; in HA the priorities, *Runs on*, the HA tolerations and the core-namespace Role), `internal/templates` (the Kubernetes compatibility against the shared vectors) and `internal/hub` (`TestCreateRefusedOnKubernetes`, `TestRealTemplatesRuntimeClassification` against `tests/runtime.txt`). A separate step, **envtest (Kubernetes 1.33, the floor)**, runs every envtest-tagged test, `go test -tags envtest ./internal/runtime/kube/ ./internal/leader/` with no `-run` filter (about 2.5 min), against a real API server (`setup-envtest` pinned by module version): the admission policies and their vectors, translated objects admitted, the self-test rejected only by its own binding, and the Hub's Roles being enough. **High availability** adds envtest files of their own (build tag `envtest`): `internal/runtime/kube/envtest_ha_test.go` (`TestNodeadmTokenPolicy`: the bootstrap-token policy; `TestAdmissionPolicyObjectsNotJudged`), `TestHATraefikPeerOnlyUnderHAParams` and `TestHelperAndProbePodsAdmitted` in `envtest_test.go`, and `internal/leader/envtest_test.go` (`TestSecondHubNeverWrites`: two Hubs on one Lease): all of them in the same CI step. The HA packages (`internal/nodeadm`, `internal/nminus1`, `internal/meshplan`, `internal/servers`, `internal/doctor`'s HA kinds, `internal/leader`) run with the unit tests against their shared vectors (`nminus1_vectors.json`, `meshplan_vectors.json`, `site_roles_vectors.json`, `joincode_v2_vectors.json`, `nodeadm_api_vectors.json`, byte copies of core's where core authors them).
     **DNS hardening** is tested in `internal/domains` (the plan, apply and DNSSEC client calls against the fake domains service), `internal/hub` (`DomainPlan`, `MainDNSPlan`, `ApplyDomainDNS` and `EnableDomainDNSSEC`: sets validated, audit `domain.dns_apply` / `domain.dnssec_enable`, an AI caller needs the confirmation for signing; op keys `_domain.<name>` fail closed and DNS names never reach op paths, `TestDNSNamesNeverReachOpPaths`), `internal/httpapi` (the four routes and their MCP twins, `TestAdminToolsSameAsHTTP`) and `internal/doctor` (every DNS kind and its fingerprint's stability; the unknown-CA item is never `dns_caa_missing`, `TestDNSUnknownCANotCAAMissing`; `dns_unavailable` when the plans can't be read). The harness (`harness_dns_test.go`) seeds a fake domains service with every DNS panel row kind.
