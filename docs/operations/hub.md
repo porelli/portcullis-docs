@@ -2309,6 +2309,7 @@ set up by hand, and lists findings as **Problems** (broken or unsafe now),
 **Warnings** (likely to break, or weaker than intended) and **Info**. The
 tab's badge counts Problems and Warnings, and each instance page shows
 a "Doctor: 1 problem, 2 warnings" line linking to the tab.
+Below the findings is the [Host care](#host-care) section.
 
 Each finding says what is wrong, why it matters, which apps, folders and
 paths it concerns, and what a fix would do. Its buttons:
@@ -2526,6 +2527,72 @@ button on the instance page, and no AI tool can reach them.
 `lan_only_exposed` judges each port against **its own server's** Local
 networks. An address in the link subnet or the built-in VPN subnet never
 counts as local, whatever the list says.
+### Host care
+
+Below the findings, the Doctor tab has a **Host care** section with one card
+per server: the primary, each [worker](servers.md) and, on Kubernetes, each
+node. [Host care](cli.md#host-care) is optional and off by default, and
+Portcullis runs the same with it off. Only administrators can see it. While
+you are [signed in as someone else](auth-policies.md#signing-in-as-someone-else)
+it is read-only.
+
+While host care is off on a server, its card is one line, with no buttons and
+no warnings: "Host care is off on <name>. To turn it on, run
+`./portcullis host enable` on that server." A Kubernetes node's line names
+[the commands for a node](cli.md#host-care-on-kubernetes). The Hub has no
+control that turns host care on.
+
+While it is on, the card shows:
+
+- the state: on, stale (no report for over 2 h, by the Hub's clock), or
+  "can't read host care's status";
+- the mode, window and grace period, in the server's time zone;
+- the pending updates, with the held runtime packages;
+- the reboot: pending, scheduled, postponed with the reason, or held;
+- every check that isn't ok, and the kernel errors (five, then **Show all**).
+
+| Button | Does | Needs | Audited as |
+|--------|------|-------|------------|
+| **Change settings** | Mode, window, grace days, and security or all updates. The server applies them at its next run, and the card says it is waiting until then | An administrator | `host.settings` |
+| **Reboot now**, **Reboot in the next window** | Asks for a reboot | A fresh sign-in | `host.reboot_request` |
+| **Turn host care off** (Kubernetes nodes only) | Turns that node off | A confirmation | `host.node_disabled` |
+
+**A reboot from the Hub is held by the 24 h limit.** Host care reboots a
+server at most once in 24 hours on its own or from the Hub. If it rebooted in
+the last 24 hours, the request waits. **Reboot now** stays valid for 6 hours,
+the other button until the end of the first window that starts after you ask,
+so a request can expire while it waits. A reboot also waits for the
+[other steps](cli.md#when-it-reboots): no hold, no running operation and, on
+a server that holds the core, a backup. Sign-in is down while such a server
+reboots. A worker's apps are down while it reboots. On a stale card the
+buttons still work: the request runs when host care next reports, if it is
+still valid.
+
+**Hold.** If a server comes back unhealthy after a reboot, its card shows the
+hold and why, and no further reboot starts. Fix the cause, then run
+[`./portcullis host clear-hold`](cli.md#host-clear-hold) on that server. A
+Kubernetes node that isn't the install host takes
+[another command](cli.md#host-clear-hold). The Hub can't clear a hold.
+
+**On Kubernetes:**
+
+- The settings are one set for the whole cluster: saving them on any node's
+  card changes **every node**.
+- The window uses the time zone pinned from the node's first report, shown
+  next to the window.
+- The card lists the maintenance windows host care opened on the node: from
+  when to when, and whether it was inside the host-care window or for a
+  reboot request.
+- On a single-node cluster, sign-in is down during the reboot.
+- After **Turn host care off**, the card shows "Turned off by <actor> at
+  <time>". The node acts at its next poll. Turning a node off on the node
+  itself adds no such line.
+
+**What the Hub can't do.** It has no shell on the server, can't name a package
+to install or remove, and can't run a command of its choosing. It writes a few
+small files with fixed fields, and the root program reads them: see
+[Hardening](hardening.md#host-care).
+
 ## Usage
 
 The **Usage** tab shows how much CPU, memory, network, disk IO and storage each

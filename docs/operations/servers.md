@@ -410,6 +410,16 @@ renders the apps again.
   the primary only. They carry no server label yet, so watch a worker's
   apps on the Usage tab.
 
+### Host care on worker servers
+
+[Host care](cli.md#host-care) is optional, off by default and turned on per
+server. For a worker, run `./portcullis host enable` **on the worker**. The
+primary's setting doesn't cover it. The worker's agent then carries the Hub's
+settings and reboot requests to it and its report back
+([Hub → Host care](hub.md#host-care)).
+While the worker is offline, the Hub can't reach it, and host care keeps
+running with the last settings it accepted.
+
 ## Security
 
 The threat model, the agent's checks, the tunnel's rules and the per-service
