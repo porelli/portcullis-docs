@@ -417,8 +417,9 @@ server. For a worker, run `./portcullis host enable` **on the worker**. The
 primary's setting doesn't cover it. The worker's agent then carries the Hub's
 settings and reboot requests to it and its report back
 ([Hub → Host care](hub.md#host-care)).
-While the worker is offline, the Hub can't reach it, and host care keeps
-running with the last settings it accepted.
+While the worker is offline, the Hub can't reach it. Host care keeps checking
+and installing updates with the last settings it accepted, but it postpones
+reboots until the Hub has reached the worker again.
 
 ## Security
 

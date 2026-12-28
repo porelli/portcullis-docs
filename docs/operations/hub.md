@@ -2527,20 +2527,24 @@ button on the instance page, and no AI tool can reach them.
 `lan_only_exposed` judges each port against **its own server's** Local
 networks. An address in the link subnet or the built-in VPN subnet never
 counts as local, whatever the list says.
+
 ### Host care
 
 Below the findings, the Doctor tab has a **Host care** section with one card
 per server: the primary, each [worker](servers.md) and, on Kubernetes, each
 node. [Host care](cli.md#host-care) is optional and off by default, and
-Portcullis runs the same with it off. Only administrators can see it. While
-you are [signed in as someone else](auth-policies.md#signing-in-as-someone-else)
-it is read-only.
+Portcullis runs the same with it off. Only administrators can see it.
 
 While host care is off on a server, its card is one line, with no buttons and
 no warnings: "Host care is off on <name>. To turn it on, run
 `./portcullis host enable` on that server." A Kubernetes node's line names
-[the commands for a node](cli.md#host-care-on-kubernetes). The Hub has no
-control that turns host care on.
+[the commands for a node](cli.md#host-care-on-kubernetes), and may add
+"Turned off by <actor> at <time>". The Hub has no control that turns host care
+on.
+
+A worker whose agent is older than the Hub shows "this server's agent is older
+than the Hub: ./portcullis worker upgrade on it" instead, and the Hub sends it
+nothing for host care.
 
 While it is on, the card shows:
 
@@ -2564,9 +2568,12 @@ the other button until the end of the first window that starts after you ask,
 so a request can expire while it waits. A reboot also waits for the
 [other steps](cli.md#when-it-reboots): no hold, no running operation and, on
 a server that holds the core, a backup. Sign-in is down while such a server
-reboots. A worker's apps are down while it reboots. On a stale card the
-buttons still work: the request runs when host care next reports, if it is
-still valid.
+reboots. A worker's apps are down while it reboots.
+
+If a server is reachable but its host care has stopped reporting, the card is
+stale and the buttons still work: the request runs when host care next runs, if
+it is still valid. An [offline worker](servers.md#when-something-is-down) takes
+no request.
 
 **Hold.** If a server comes back unhealthy after a reboot, its card shows the
 hold and why, and no further reboot starts. Fix the cause, then run

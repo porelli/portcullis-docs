@@ -299,7 +299,7 @@ operating system, and Portcullis runs the same with it off. It is turned on
 - **A new node:** `join.sh --hostcare` downloads the program once, checks it
   against the sum in the join code and stages it.
   `nodeagent hostcare enable` checks it again and installs it. A node joined
-  without `--hostcare` never gets the program.
+  without `--hostcare` doesn't get the program at join.
 
 The settings are cluster-wide. After `enable`, change them in the
 [Hub](hub.md#host-care). Running `enable` on the install host while its node
