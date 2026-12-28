@@ -2532,9 +2532,12 @@ The **Usage** tab shows how much CPU, memory, network, disk IO and storage each
 app uses, aggregated per app and per container, with the core services as
 their own group, on the primary and on every ready [worker
 server](servers.md). Only Hub administrators see it (it is on `hub.<domain>`
-only). Numbers come from the Hub's own sampler (every 15 s, through the
-existing socket proxy) and storage measurer (daily and on demand): opening
-the page never asks the engine anything, however many people look.
+only). Numbers come from the Hub's own sampler (every 15 s while someone has
+the Usage or Live page open, every minute otherwise, through the existing
+socket proxy) and storage measurer (daily and on demand): opening the page
+never asks the engine anything, however many people look. After a quiet
+stretch, opening the page takes a fresh sample at once, so the first figures
+can be up to a minute old for a moment.
 
 - **By app** (the default): one row per app instance with CPU ("0.35 CPU",
   with the percentage of its CPU limit or, without one, of the host's
