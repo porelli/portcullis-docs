@@ -8762,11 +8762,19 @@ A fault fails as `bad_<leaf key>` (§21.1), except in `settings.effective` (§21
 
 | Category | Severity |
 |---|---|
-| `fs_readonly` | critical |
+| `fs_readonly` | critical; warning for a group holding only an ext4 first reading (below) |
 | `machine_check` | critical |
 | `io_error` | warning |
 | `oom_kill` | warning |
 | `segfault` | note at 1–4 in 24 h for the same process, warning at ≥ 5 |
+
+**ext4 first reading.** `hostcare` keeps the last `errors_count` and `last_error_time` it read from `/sys/fs/ext4/<dev>/` for each device.
+
+- **First reading.** A device with no record (the first run, or after the state was lost) and a non-zero `errors_count` raises one `fs_readonly` group (`subject` the device, `container_id` `null`) at severity **warning**, with the fixed sample `first reading: the filesystem has recorded N errors since its last check (last error <time>); run e2fsck`. N is `errors_count` and `<time>` is `last_error_time` in RFC 3339 UTC. The `(last error …)` part is left out when the time is unreadable or `0`.
+- **Baseline.** That reading sets the record.
+- **Critical.** A later rise, or a classified kernel line, turns that group **critical**. It never goes back to warning.
+- **A rise** is a higher `errors_count`, or, with a readable non-zero `last_error_time`, a lower count or a different time. So an e2fsck that resets the counter, followed by new errors, counts as a rise.
+- **No policy.** Kernel groups never drive policy: the reboot decision (§21.12) takes no kernel input.
 
 ### 21.7 Maintenance file (kubernetes only, nodeagent → hostcare)
 
@@ -8795,6 +8803,7 @@ The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exce
 - the last applied settings and their source and seq;
 - the kernel journal cursor;
 - the kernel groups (30-day history);
+- each ext4 device's last read `errors_count` and `last_error_time` (§21.6);
 - the first time each reboot reason was seen;
 - the announcement (`announced_at`, `scheduled_at`);
 - the last 32 request ids;
