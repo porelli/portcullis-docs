@@ -8208,9 +8208,22 @@ The code is a secret: shown once in a `no-store` answer, never in an op record, 
 
 **Host care is turned on only on the node itself:**
 
-- **At join:** the join command's host-care option, `curl -fsSL https://<d>/node/join.sh | sudo sh -s -- --hostcare` (the Hub's join dialog offers it). Only with it, `join.sh` downloads `/node/hostcare-<arch>`, checks it against the code's `hostcare_sha256` and installs it, then, after `nodeagent join`, runs `nodeagent hostcare enable`.
+- **At join:** the join command's host-care option, `curl -fsSL https://<d>/node/join.sh | sudo sh -s -- --hostcare` (the Hub's join dialog offers it). Only with it, `join.sh` downloads `/node/hostcare-<arch>` and checks it against the code's `hostcare_sha256`. It never writes the binary in place: it stages the checked file in a temp file only root can read (`0:0` `0600`), then, after `nodeagent join`, runs `nodeagent hostcare enable --binary-file <tmp>`, and removes the temp file afterwards.
 - **On a joined node:** `sudo nodeagent hostcare enable`, run on that node.
-- **`nodeagent hostcare enable`** installs the hostcare binary when it is missing or its sha256 isn't the one in its `GET /node/v1/hostcare` answer's `hostcare_sha256` (it downloads `/node/hostcare-<arch>` and checks it against that sum; a failed download or check changes nothing and exits 1). Then it makes the node's host-care directory (§21.1), records the seen off-order id (`off-seen`, below), writes `config.json` (§21.2, `holds_core` `false`) unless one is there, and runs `hostcare enable`. On a node that is already on (node states, below) it prints "already on" and exits 0 without changing anything; on an incomplete node it exits 1 and changes nothing (below). From then on, while the node is on, nodeagent writes the input files, runs `hostcare` and posts its status (§21.5, §21.12). On the install host `./portcullis host enable` writes the `config.json` first (§21.15).
+- **The nodeagent host-care commands** (run as root):
+
+    ```
+    nodeagent hostcare enable [--binary-file PATH] [--config-stdin]
+    nodeagent hostcare disable
+    nodeagent hostcare state
+    ```
+
+- **`nodeagent hostcare state`** reads only the disk and prints the node's state: `on`, `off` or `incomplete` (node states, below). It changes nothing.
+- **`nodeagent hostcare enable`** works under nodeagent's lock and first checks the node's state (below). On a node that is already on it prints "already on" and exits 0 without changing anything; on an incomplete node it exits 1 and changes nothing. On an off node it goes on:
+    - **The binary.** It installs the hostcare binary when it is missing or its sha256 isn't the one in its `GET /node/v1/hostcare` answer's `hostcare_sha256`. With `--binary-file PATH` it takes the binary from that file (join.sh's staged copy): it copies the file, checks the copy against that sum and installs the copy. Without it, it downloads `/node/hostcare-<arch>` and checks it against that sum. A failed download, copy or check changes nothing and exits 1.
+    - **The rest.** It makes the node's host-care directory (§21.1), records the seen off-order id (`off-seen`, below), writes `config.json` (§21.2) and runs `hostcare enable`. The `config.json` is the one read from stdin with `--config-stdin` (checked as §21.2; one that fails the check changes nothing and exits 1), and otherwise its own, with `holds_core` `false`.
+    - **Afterwards.** From then on, while the node is on, nodeagent writes the input files, runs `hostcare` and posts its status (§21.5, §21.12).
+- **On the install host** `./portcullis host enable` never writes `config.json` itself: it passes the install host's config (`holds_core` `true`) to `sudo nodeagent hostcare enable --config-stdin` (§21.15).
 - **Turning a node off** is nodeagent's disable (§21.15): `hostcare disable`, then nodeagent removes `config.json` and the hostcare binary. It runs on an off order (below) or locally with `sudo nodeagent hostcare disable`.
 - **The local off's notice.** Once a local disable has completed step 6 (§21.15), also on the branch without `prior.json` that ends with exit 1 and its warning, nodeagent first ends its own maintenance window when it holds one (`POST /node/v1/hostcare/maintenance` `{"on": false}`, as after an off order below), then tells nodeadm with `POST /node/v1/hostcare/off` `{}` (§20.2). A local disable that stops before step 6 sends neither. When nodeadm can't be reached (or answers anything but `204`) the local disable still succeeds: nodeagent writes the pending-notice marker `/var/lib/portcullis/nodeagent/hostcare-off-pending` (`0:0` `0600`, empty; outside the host-care directory) and sends the notice again at every poll until nodeadm answers `204`, then removes the marker. `nodeagent hostcare enable` removes a marker that is still there before it turns host care on. The marker is the only file a node keeps for host care while it is off.
 
@@ -8437,7 +8450,7 @@ Opt-in, per server. Spec `portcullis` `docs/superpowers/specs/2026-12-27-host-ca
 |---|---|---|---|---|
 | `primary` (a single server, or a primary with workers) | `./portcullis host enable` | `portcullis-host.timer` → `portcullis-host.service` (`ExecStart=/usr/local/lib/portcullis/hostcare run`: the root-owned copy, never the operator's checkout) | `<root>/hostcare-data/hub/` (the Hub) | `<root>/hostcare-data/host/status.json`, `<root>/monitoring/textfile/host.prom` |
 | `worker` | `./portcullis host enable` on the worker | the same units | `<root>/worker-data/hostcare/` (the worker agent, from the Hub, §17.4) | `<root>/worker-data/hostcare/status.json` (the agent reads it, §17.4) |
-| `kubernetes` | on the node itself: `nodeadm/join.sh --hostcare` or `sudo nodeagent hostcare enable` (on the install host through `./portcullis host enable`), which install the binary; nodeagent's upgrade replaces it only while it is there (§20.3) | `nodeagent` (hourly, and on a request) | `/var/lib/portcullis/nodeagent/hostcare/` (nodeagent, from nodeadm, §20.2) | the same directory (nodeagent posts it to nodeadm) |
+| `kubernetes` | on the node itself: `nodeadm/join.sh --hostcare` or `sudo nodeagent hostcare enable` (on the install host through `./portcullis host enable`, which passes the config with `--config-stdin`). nodeagent installs the binary, from join.sh's staged copy (`--binary-file`) or a download; nodeagent's upgrade replaces it only while it is there (§20.3) | `nodeagent` (hourly, and on a request) | `/var/lib/portcullis/nodeagent/hostcare/` (nodeagent, from nodeadm, §20.2) | the same directory (nodeagent posts it to nodeadm) |
 
 `<root>` is `PORTCULLIS_ROOT` of the server's checkout.
 
@@ -8447,8 +8460,8 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 
 | Path | Owner : group, mode | Written by | Read by |
 |---|---|---|---|
-| `/usr/local/lib/portcullis/hostcare` | `0:0` `0755` | the carrier's installer (on kubernetes there only while the node is on or incomplete: §20.3 "Node states"); the carrier's `disable` removes it (§21.15 step 6) | systemd, nodeagent |
-| `/etc/portcullis-hostcare/config.json` (§21.2) | `0:0` `0644`, dir `0755` | the carrier's installer | `hostcare` |
+| `/usr/local/lib/portcullis/hostcare` | `0:0` `0755` | the carrier's installer (on kubernetes `nodeagent hostcare enable`, from join.sh's staged copy or a download, never join.sh itself, and there only while the node is on or incomplete: §20.3 "Node states"); the carrier's `disable` removes it (§21.15 step 6) | systemd, nodeagent |
+| `/etc/portcullis-hostcare/config.json` (§21.2) | `0:0` `0644`, dir `0755` | the carrier's installer (on kubernetes `nodeagent hostcare enable`, also on the install host, where `./portcullis host enable` passes it with `--config-stdin`, §20.3) | `hostcare` |
 | `/var/lib/portcullis-hostcare/` | `0:0` `0700` | `hostcare` | `hostcare` only |
 | `…/state.json` (§21.8) | `0:0` `0600` | `hostcare` | `hostcare` |
 | `…/prior.json` (§21.9) | `0:0` `0600` | `hostcare enable` | `hostcare disable` |
@@ -8516,7 +8529,7 @@ Every string bound in §21 without a unit ("≤ 200") counts characters (Unicode
 | `v` | `1` |
 | `carrier` | `primary` \| `worker` \| `kubernetes` |
 | `server` | primary: `"primary"`; worker: the Hub's server id (`^[a-z][a-z0-9-]{0,30}$`, no trailing `-`, never `primary`); kubernetes: the node name (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) |
-| `holds_core` | `true` for a primary, `false` for a worker, and on kubernetes `true` only on the install host (written by `./portcullis host enable` there) |
+| `holds_core` | `true` for a primary, `false` for a worker, and on kubernetes `true` only on the install host (there `./portcullis host enable` passes the config to `nodeagent hostcare enable --config-stdin`, which writes it, §20.3) |
 | `in_dir`, `out_dir` | absolute, clean, no `..`, ≤ 256 bytes |
 | `textfile_dir` | primary: absolute; otherwise `null` |
 | `writer_uid` | the host uid that owns input files: primary = `ct_host_id 10001`, worker = `ct_host_id 10008`, kubernetes = `0` |
@@ -8950,7 +8963,12 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 
 - **Root.** The command runs as the operator. Root steps go through `sudo` when not root (the `kube_check_timer_install` pattern). When `sudo` fails, it prints the exact root commands and exits 1. Run as root, it does them directly.
 - **Argument errors** exit 2. `--help` works without `.env` and without an engine.
-- **`enable`** turns host care on for this host only, always on the host itself: on a primary or worker it makes `<in>` / `<out>` (§21.1), runs `hostcare enable`, installs and enables the units and, on a primary, then recreates the Hub with its overlay (added only while the directory exists and `portcullis-host.timer` is enabled, §21.1). On the kubernetes install host it writes the install host's `config.json` (`holds_core` `true`) and runs `sudo nodeagent hostcare enable` (§20.3); the settings options go to the cluster through the Hub (`hub hostcare settings`). Another node is turned on on that node (§20.3). `enable --node ID` is refused (exit 2) with the Hub's text (§21.16): "host care is turned on on the node itself: ./portcullis host enable on the install host, sudo nodeagent hostcare enable on another node, or the join command's --hostcare".
+- **`enable`** turns host care on for this host only, always on the host itself: on a primary or worker it makes `<in>` / `<out>` (§21.1), runs `hostcare enable`, installs and enables the units and, on a primary, then recreates the Hub with its overlay (added only while the directory exists and `portcullis-host.timer` is enabled, §21.1). Another kubernetes node is turned on on that node (§20.3). `enable --node ID` is refused (exit 2) with the Hub's text (§21.16): "host care is turned on on the node itself: ./portcullis host enable on the install host, sudo nodeagent hostcare enable on another node, or the join command's --hostcare".
+- **`enable` on the kubernetes install host** never writes `/etc/portcullis-hostcare/config.json` itself:
+    - **Step 0** reads the node's state (`sudo nodeagent hostcare state`, §20.3). On a node that is on it prints "already on", touches nothing and exits 0. On an incomplete node it exits 1 with "an earlier enable or disable didn't finish; run ./portcullis host disable".
+    - **On an off node** it passes the install host's config (`holds_core` `true`) on stdin to `sudo nodeagent hostcare enable --config-stdin` (§20.3), which writes it under its lock after its own state check.
+    - **When nodeagent exits non-zero**, it removes `config.json`, but only when that file is byte-equal to the config it passed, and exits 1.
+    - **The settings options** go to the cluster through the Hub (`hub hostcare settings`).
 - **`disable`** on a primary goes in this order. Each step runs only after the one before it succeeded, with two exceptions, both when `prior.json` is absent: step 3 is skipped, and the exit 1 of step 4 comes only after steps 5 and 6 have run.
     1. It stops and disables every unit of the carrier, a runtime enablement (`systemctl --runtime`) included: `portcullis-host.timer`, `portcullis-host.service`, `portcullis-host-boot.service` (§21.13) and any request `.path` unit.
     2. It recreates the Hub without the host-care overlay, so the Hub stops writing `<in>`.
@@ -8987,5 +9005,5 @@ Each is written in full in its own section, marked **NEW (host care)**:
 - **§17.4:** the agent's `/v1/hostcare/…` routes and the Hub's pushes.
 - **§17.7:** `./portcullis host …` on a worker, `worker-data/hostcare/`.
 - **§20.2:** nodeadm's internal `/v1/hostcare…` routes (settings, off, requests, running ops), the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's six new paths (fifteen in all).
-- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and its `--hostcare` option, `nodeagent hostcare enable` and `nodeagent hostcare disable`, off orders, and nodeagent's upgrade.
+- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s staged binary and its `--hostcare` option, `nodeagent hostcare enable` (`--binary-file`, `--config-stdin`), `nodeagent hostcare disable` and `nodeagent hostcare state`, the node states, off orders, and nodeagent's upgrade.
 - **§20.4:** the two hostcare sums in `POST /v1/agent/upgrade`.
