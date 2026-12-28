@@ -27,7 +27,7 @@ from xml.etree import ElementTree as ET
 from defusedxml import DefusedXmlException
 from defusedxml import ElementTree as DET
 
-MAX_BYTES = 64 << 10
+MAX_BYTES = 256 << 10
 MAX_DEPTH = 64
 # At most this many use elements, and no use whose target is or contains
 # a use (fix round 1): references never chain or fan out at render time.
@@ -102,7 +102,7 @@ def _attr_problem(key: str, value: str) -> Optional[str]:
 def check(data: bytes) -> Optional[str]:
     """None when data is an acceptable logo, else the reason."""
     if len(data) > MAX_BYTES:
-        return "over 64 KiB"
+        return "over 256 KiB"
     if data.startswith(b"\xef\xbb\xbf"):
         return "not UTF-8"
     try:
