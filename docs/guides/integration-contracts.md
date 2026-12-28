@@ -8531,7 +8531,7 @@ Cap: 1 KiB. The file holds one request, and a new one replaces it. `hostcare` ac
 - **`reboot_now`** stays valid for 6 h after `at`.
 - **`reboot_window`** stays valid until the end of the first window that starts after `at`.
 
-A requested reboot needs no 24 h announcement. Every other safety step still applies: §21.12 steps 2–5 and 7, and the hold. Until it runs, expires or is refused, the status's `reboot.request` says which. A request also performs held runtime-package upgrades (§21.12). In mode B, a request is the only way to reboot.
+A requested reboot needs no 24 h announcement. Every other safety step still applies: §21.12 steps 2–6 and 8, and the hold. Until it runs, expires or is refused, the status's `reboot.request` says which. A request also performs held runtime-package upgrades (§21.12). In mode B, a request is the only way to reboot.
 
 ### 21.5 Running operations (writer → hostcare)
 
@@ -8684,7 +8684,7 @@ The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exce
 - the first time each reboot reason was seen;
 - the announcement (`announced_at`, `scheduled_at`);
 - the last 32 request ids;
-- the reboot marker `{boot_id_before, at, kind, containers}`, where `containers` is the list of `{id, name}` recorded at §21.12 step 8 (at most 512; empty on kubernetes);
+- the reboot marker `{boot_id_before, at, kind, containers}`, where `containers` is the list of `{id, name}` recorded at §21.12 step 6 (at most 512; empty on kubernetes);
 - the hold;
 - the time of the last automatic reboot (at most one automatic reboot per 24 h, §21.12).
 
@@ -8800,15 +8800,15 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
     - Exit ≠ 0 → `backup_failed`.
     - On kubernetes, the backup comes before the maintenance request, and it must be < 2 h old when the reboot starts.
 5. **kubernetes only: the maintenance window.** `maintenance.json` must say `granted` with `until` in the future (`maintenance_refused` otherwise). `hostcare` sets `maintenance.state` `wanted` in its status, and nodeagent then asks nodeadm (§20.2).
-6. **Runtime packages**, if pending: install them (`runtime_install_failed`).
-7. **Check again, right before the marker.** §21.5 again, with step 3's reasons (the CLI lock is still `hostcare`'s own from step 3): an operation may have started during the backup or the install. On kubernetes, also that `maintenance.json` still says `granted` with `until` in the future (`maintenance_refused`).
-8. **Record the running containers, write the reboot marker and the status, then reboot.**
-    - **The containers** (primary and worker; on kubernetes the list is empty, the kubelet restarts pods). `hostcare` lists the operator's engine as the operator, never as root. Below, `<as operator>` is `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> [XDG_RUNTIME_DIR=<runtime_dir>]` and `<engine>` is `docker` (`runtime` `docker`) or `podman` (`runtime` `podman`):
-        1. `<as operator> <engine> ps -q --no-trunc` gives the running containers' ids;
-        2. `<as operator> <engine> inspect --format '{{.Id}} {{.Name}} {{.HostConfig.RestartPolicy.Name}}' <id>…` gives each one's name (without a leading `/`) and restart policy (not run when there are none: the list is empty);
-        3. the marker keeps `{id, name}` of each one whose policy is `unless-stopped` or `always`.
-    - A failed listing (either command exits ≠ 0 or its output doesn't parse), or more than 512 such containers, postpones with reason `container_list_failed`.
-    - The marker is `{boot_id_before, at, kind, containers}`. The status has `reboot.last` `{result: "pending"}`.
+6. **Record the running containers**, before anything can stop them (a runtime-package install in step 7 restarts the engine and leaves its containers stopped). Primary and worker; on kubernetes the list is empty, the kubelet restarts pods. `hostcare` lists the operator's engine as the operator, never as root. Below, `<as operator>` is `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> [XDG_RUNTIME_DIR=<runtime_dir>]` and `<engine>` is `docker` (`runtime` `docker`) or `podman` (`runtime` `podman`):
+    1. `<as operator> <engine> ps -q --no-trunc` gives the running containers' ids;
+    2. `<as operator> <engine> inspect --format '{{.Id}} {{.Name}} {{.HostConfig.RestartPolicy.Name}}' <id>…` gives each one's name (without a leading `/`) and restart policy (not run when there are none: the list is empty);
+    3. the list keeps `{id, name}` of each one whose policy is `unless-stopped` or `always`;
+    4. a failed listing (either command exits ≠ 0 or its output doesn't parse), or more than 512 such containers, postpones with reason `container_list_failed`.
+7. **Runtime packages**, if pending: install them (`runtime_install_failed`).
+8. **Check again, right before the marker.** §21.5 again, with step 3's reasons (the CLI lock is still `hostcare`'s own from step 3): an operation may have started during the backup or the install. On kubernetes, also that `maintenance.json` still says `granted` with `until` in the future (`maintenance_refused`).
+9. **Write the reboot marker and the status, then reboot.**
+    - The marker is `{boot_id_before, at, kind, containers}`, `containers` being step 6's list. The status has `reboot.last` `{result: "pending"}`.
     - Then `/usr/bin/systemctl reboot` (Fedora / RHEL: `/usr/bin/systemctl` too).
 
 **A postponement** sets `postponed.until` = the next window start. It is re-decided at every run: a later run inside the same window may succeed.
@@ -8834,12 +8834,12 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 - **Primary and worker:** `portcullis-host-boot.service` runs `hostcare post-boot` at every boot. It is `Type=oneshot`, `After=multi-user.target`, plus `docker.service` (docker) or `user@<uid>.service` (podman).
 - **Kubernetes:** nodeagent runs `hostcare post-boot --health ok|unhealthy` once at its start, after its own check: the node Ready in the `GET /node/v1/hostcare` answer within 15 min. After `--health ok` it ends the maintenance window (`POST /node/v1/hostcare/maintenance` `{"on": false}`, §20.2). After `unhealthy` it sends nothing, and the window ends on its own at `maintMax`.
 - **When `post-boot` acts.** Only when the reboot marker's `boot_id_before` ≠ the current boot id. Otherwise the reboot was not by host care, or has not happened.
-- **Health, within 15 min:**
+- **Health, within 15 min**, checked every 30 s until it passes or the 15 min are over:
     - **primary:** `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> [XDG_RUNTIME_DIR=<runtime_dir>] <checkout>/portcullis status --json`, in `<checkout>`, exits 0, and the recorded containers run (below);
     - **worker:** the same as the operator, never as root: `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> [XDG_RUNTIME_DIR=<runtime_dir>] <checkout>/portcullis worker status --json`, in `<checkout>`, exits 0 and reports the agent `ready`, and the recorded containers run (below);
     - **kubernetes:** the `--health` argument.
-- **The recorded containers** (primary and worker, the marker's `containers`, §21.12 step 8; not kubernetes). Healthy also needs every recorded container to exist and run, and to be `healthy` when it has a healthcheck: `<as operator> <engine> inspect --format '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' <id>` (a missing container makes `inspect` exit ≠ 0).
-    - A recorded container that exists but doesn't run (`Exited (255)`, for one) is started once by `hostcare`, as the operator: `<as operator> <engine> start <id>`. Then it is checked again until it runs (and is healthy) or the 15 min are over.
+- **The recorded containers** (primary and worker, the marker's `containers`, §21.12 step 6; not kubernetes). Healthy also needs every recorded container to exist and run, and to be `healthy` when it has a healthcheck: `<as operator> <engine> inspect --format '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' <id>` (a missing container makes `inspect` exit ≠ 0).
+    - A recorded container that exists but doesn't run (`Exited (255)`, for one) is started once by `hostcare`, as the operator: `<as operator> <engine> start <id>`. Then it is checked again every 30 s, like the health command, until it runs (and is healthy) or the same 15 min are over.
     - `hostcare` starts no other container: never one that wasn't recorded (not running before the reboot, or with another restart policy).
     - A recorded container that is missing, or still not running or not healthy at the deadline, makes the boot unhealthy. The hold's `why` names them: as many names as fit in 200 characters, then "and N more".
     - `reboot.last.detail` names the containers `hostcare` started (healthy or not), the same way.
