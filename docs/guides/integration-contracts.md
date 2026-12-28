@@ -8882,7 +8882,8 @@ Notes (severity 1, `segfault` notes) never alert.
     - A `start` that falls in a DST gap begins at the first valid minute after it.
     - A `start` that falls in a DST repeat begins at its first occurrence.
 - **Next window.** `window_next` is the first window whose end is after now.
-- **The reboot itself.** A reboot may start only inside a window. If the safety steps (§21.12) are not done before the window ends, the reboot is postponed with reason `window_ended`.
+- **The reboot itself.** An automatic reboot, or one a `reboot_window` request asked for, may start only inside a window. If the safety steps (§21.12) are not done before the window ends, the reboot is postponed with reason `window_ended`.
+- **`reboot_now`.** A `reboot_now` request (§21.4) isn't bound to a window: it is due at once (§21.12), inside or outside one, and is never postponed with `window_ended`. Every other safety step still applies, the running-operations check and the backup included. A request the Hub relayed is held by the 24 h limit (§21.12 step 2); on kubernetes nodeadm grants its maintenance window while the request is pending (§20.2). A CLI request on kubernetes still needs nodeadm's grant (§21.7).
 
 **End of a window.** A window's end is its actual start instant + `minutes` × 60 s: an absolute duration, also across DST changes. `daily` in the CLI (§21.15) is all seven days in the settings document. Examples: a Europe/Berlin window with start 02:30 on 2027-03-28 starts at 03:00 CEST = 01:00Z; an America/New_York window with start 01:30 on 2027-11-07 starts at the first 01:30 (EDT) = 05:30Z.
 
@@ -8905,7 +8906,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 
 **A runtime-package upgrade always ends with the reboot.** That gives one path, one post-boot health check, and one announcement covering both. A runtime-package upgrade (`docker-ce`, for one) stops the engine and with it every container, sign-in included: outside a window it would take the stack down unannounced, which is why the automatic tool holds these packages.
 
-**When due**, inside the window, in order. Any failed step postpones (reason in brackets) and nothing later runs:
+**When due** (inside the window, except for a `reboot_now` request, §21.11), in order. Any failed step postpones (reason in brackets) and nothing later runs:
 
 1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with reason `hold` and `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
 2. **The rate limit.** At most one reboot per 24 h (`rate_limited`), counted from the last reboot `hostcare` started of any kind. It applies to automatic reboots and to every request file (§21.4: from the Hub, the agent or nodeagent); a postponed request stays `accepted` until it runs or expires. A CLI request (`hostcare request`) skips this step, but its reboot counts. This is a second guard against a boot loop.
