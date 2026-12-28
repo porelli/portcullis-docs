@@ -8087,7 +8087,7 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
     - makes a one-shot off order `{"id": <16 random lowercase hex>, "actor", "at": <now>}`, replacing an earlier one, returned in the node's `GET /node/v1/hostcare` for 7 days after `at`;
     - records the node's last off `{"actor", "at"}` (the Hub shows "turned off by <actor> at <time>");
     - drops the node's last report (and its `:9105` metrics, §21.10), its pinned zone and any reboot request it holds for the node;
-    - doesn't end a window host care opened on the node: nodeagent ends it (`{"on": false}`) after its `hostcare disable` (§20.3), or nodeadm at `maintMax`.
+    - doesn't end a window host care opened on the node: nodeagent ends it (`{"on": false}`) after its disable (§20.3, §21.15), or nodeadm at `maintMax`.
     - `actor` follows §21.3's rule. Off orders, last offs, pinned zones, each node's `last_window_at` and the window log are persisted in `nodeadm-state` key `hostcare`. nodeagent's side: §20.3.
 - **The window log** (`windows`): one entry per maintenance window host care opened (`POST /node/v1/hostcare/maintenance`, below), oldest first, the last 100 kept. `off_at` is `null` while the window is open, and set when it ends (host care's off, nodeadm ending it on its own at `maintMax`, an admin ending it early, or an admin taking it over). The 24 h cap doesn't read the log: nodeadm keeps each node's `last_window_at` (the last time host care was granted a window there) apart from it. `why` is `window` when it was opened inside the host-care window, `request` when it was opened outside it for a pending reboot request.
 
@@ -8209,9 +8209,9 @@ The code is a secret: shown once in a `no-store` answer, never in an op record, 
 - **At join:** the join command's host-care option, `curl -fsSL https://<d>/node/join.sh | sudo sh -s -- --hostcare` (the Hub's join dialog offers it). Only with it, `join.sh` downloads `/node/hostcare-<arch>`, checks it against the code's `hostcare_sha256` and installs it, then, after `nodeagent join`, runs `nodeagent hostcare enable`.
 - **On a joined node:** `sudo nodeagent hostcare enable`, run on that node.
 - **`nodeagent hostcare enable`** installs the hostcare binary when it is missing or its sha256 isn't the one in its `GET /node/v1/hostcare` answer's `hostcare_sha256` (it downloads `/node/hostcare-<arch>` and checks it against that sum; a failed download or check changes nothing and exits 1). Then it makes the node's host-care directory (§21.1), writes `config.json` (§21.2, `holds_core` `false`) unless one is there, and runs `hostcare enable`. From then on nodeagent writes the input files, runs `hostcare` and posts its status (§21.5, §21.12). On the install host `./portcullis host enable` writes the `config.json` first (§21.15).
-- **`hostcare disable` on kubernetes** also removes the hostcare binary (§21.14).
+- **Turning a node off** is nodeagent's disable (§21.15): `hostcare disable`, then nodeagent removes `config.json` and the hostcare binary. It runs on an off order (below) or locally with `sudo nodeagent hostcare disable`.
 
-**Off orders.** nodeagent reads its `off` order in every `GET /node/v1/hostcare` answer (§20.2). On an order id it hasn't seen, before anything else in that round and without posting a status in it, it runs `hostcare disable` when host care is on on the node (which removes the host-care directory and the binary, §21.14; a missing binary is downloaded again first, and the leftover rules follow: §21.15), then ends a maintenance window host care opened on the node (`POST /node/v1/hostcare/maintenance` `{"on": false}`; the off order itself doesn't end it), and records the id. It keeps the last 32 ids, so an old order never undoes a later local enable. Nothing else turns a node off, and `enabled` in the answer never turns it on or off. While host care is off on the node, nodeagent creates and writes nothing for it.
+**Off orders.** nodeagent reads its `off` order in every `GET /node/v1/hostcare` answer (§20.2). On an order id it hasn't seen, before anything else in that round and without posting a status in it, it runs its disable when anything of host care is left on the node (§21.15: `hostcare disable`, then the host-care directory, `config.json` and the binary), then ends a maintenance window host care opened on the node (`POST /node/v1/hostcare/maintenance` `{"on": false}`; the off order itself doesn't end it). It records the id only when the disable succeeded: a disable that exits 1 keeps the host-care directory, records nothing, and the same order is tried again at the next poll. It keeps the last 32 ids, so an old order never undoes a later local enable. Only an off order or a local `sudo nodeagent hostcare disable` turns a node off, and `enabled` in the answer never turns it on or off. While host care is off on the node, nodeagent creates and writes nothing for it.
 
 ### 20.4 The nodeagent API
 
@@ -8425,7 +8425,7 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 
 | Path | Owner : group, mode | Written by | Read by |
 |---|---|---|---|
-| `/usr/local/lib/portcullis/hostcare` | `0:0` `0755` | the carrier's installer (on kubernetes there only while host care is on: §20.3; `hostcare disable` removes it there) | systemd, nodeagent |
+| `/usr/local/lib/portcullis/hostcare` | `0:0` `0755` | the carrier's installer (on kubernetes there only while host care is on: §20.3); the carrier's `disable` removes it (§21.15 step 6) | systemd, nodeagent |
 | `/etc/portcullis-hostcare/config.json` (§21.2) | `0:0` `0644`, dir `0755` | the carrier's installer | `hostcare` |
 | `/var/lib/portcullis-hostcare/` | `0:0` `0700` | `hostcare` | `hostcare` only |
 | `…/state.json` (§21.8) | `0:0` `0600` | `hostcare` | `hostcare` |
@@ -8440,11 +8440,11 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 
 `<in>` and `<out>`. **Off means off:** while host care is off on a server, nothing host-care related is created or written there, and these directories exist only between `enable` and `disable`.
 
-- **primary:** `<in>` = `<root>/hostcare-data/hub` (owned by the Hub's host uid and gid, `ct_own 10001:10001`, `0750`) and `<out>` = `<root>/hostcare-data/host` (`0:0` `0755`), both made by `./portcullis host enable`; `disable` removes the whole `<root>/hostcare-data/` tree (`hostcare disable`, §21.14, then the carrier's leftover rules, §21.15). `stack_prepare` never creates `hostcare-data/` or anything in it.
+- **primary:** `<in>` = `<root>/hostcare-data/hub` (owned by the Hub's host uid and gid, `ct_own 10001:10001`, `0750`) and `<out>` = `<root>/hostcare-data/host` (`0:0` `0755`), both made by `./portcullis host enable`; `disable` removes the whole `<root>/hostcare-data/` tree (`hostcare disable`, §21.14, or the carrier itself without a `prior.json`, §21.15). `stack_prepare` never creates `hostcare-data/` or anything in it.
     - The Hub's read-write bind of `hostcare-data/hub` exists only while host care is on: a compose overlay that `runtime_export` adds only while `<root>/hostcare-data/hub` is a directory (not a symlink), never a bind Docker could create on its own, and never during `./portcullis host disable`. `enable` recreates the Hub after it makes the directory; `disable` recreates it without the overlay before anything is removed (§21.15 step 2).
     - The Hub writes `running-ops.json` only while that directory is mounted, and never creates the directory.
 - **worker:** `<in>` = `<out>` = `<root>/worker-data/hostcare` (`0750`, `10008:10001`; made by `./portcullis host enable` on the worker, removed by `disable`). The agent never creates it.
-- **kubernetes:** `<in>` = `<out>` = `/var/lib/portcullis/nodeagent/hostcare` (`0:0` `0700`; made by `nodeagent hostcare enable`, §20.3, removed by `hostcare disable` and then nodeagent's leftover rules, §21.15). nodeagent creates it only while the node is on.
+- **kubernetes:** `<in>` = `<out>` = `/var/lib/portcullis/nodeagent/hostcare` (`0:0` `0700`; made by `nodeagent hostcare enable`, §20.3, removed by nodeagent's disable, §21.15). nodeagent creates it only while the node is on.
 
 **Reading an input file.** `hostcare` opens it relative to the `<in>` directory descriptor with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`. Then `fstat`. It accepts the file only when:
 
@@ -8739,7 +8739,10 @@ The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exce
     - every unit's enablement and active state;
     - it removes only `packages_installed`.
 - **`enable` run again** keeps the first record (it never re-records over a live one).
-- **A missing or invalid `prior.json`** makes `hostcare disable` refuse (exit 1), naming the files it would touch; it changes nothing then. The carrier's `disable` then removes the leftover tree itself, and without a `prior.json` also the state dir and `host.prom`, and reports the package manager's configuration as not restored (§21.15).
+- **A missing or invalid `prior.json`** makes `hostcare disable` refuse (exit 1), naming the files it would touch; it changes nothing then.
+    - **Invalid:** the carrier's `disable` stops there with exit 1 and nothing more, and says to fix or remove the file by hand (§21.15 step 3).
+    - **Missing:** the carrier doesn't run `hostcare disable`; it removes the leftover tree, `host.prom` and the state dir itself, and reports the package manager's configuration as not restored when a state dir was there (§21.15 step 4).
+- **After a successful `disable`** nothing of `hostcare`'s state is left: the state dir is gone with `prior.json` (§21.14). No later step and no other carrier reads it.
 
 ### 21.10 Metrics (`portcullis_host_*`)
 
@@ -8866,7 +8869,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 ### 21.13 After a reboot
 
 - **Primary and worker:** `portcullis-host-boot.service` runs `hostcare post-boot` at every boot. It is `Type=oneshot`, `After=multi-user.target`, plus `docker.service` (docker) or `user@<uid>.service` (podman).
-- **Kubernetes:** nodeagent runs `hostcare post-boot --health ok|unhealthy` once at its start, after its own check: the node Ready in the `GET /node/v1/hostcare` answer within 15 min. After `--health ok` it ends the maintenance window (`POST /node/v1/hostcare/maintenance` `{"on": false}`, §20.2). After `unhealthy` it sends nothing, and the window ends on its own at `maintMax`.
+- **Kubernetes:** while host care is on on the node, nodeagent runs `hostcare post-boot --health ok|unhealthy` once at its start, after its own check: the node Ready in the `GET /node/v1/hostcare` answer within 15 min. After `--health ok` it ends the maintenance window (`POST /node/v1/hostcare/maintenance` `{"on": false}`, §20.2). After `unhealthy` it sends nothing, and the window ends on its own at `maintMax`.
 - **When `post-boot` acts.** Only when the reboot marker's `boot_id_before` ≠ the current boot id. Otherwise the reboot was not by host care, or has not happened.
 - **Health, within 15 min**, checked every 30 s until it passes or the 15 min are over:
     - **primary:** `runuser -u <operator> -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=<home> [XDG_RUNTIME_DIR=<runtime_dir>] <checkout>/portcullis status --json`, in `<checkout>`, exits 0, and the recorded containers run (below);
@@ -8891,7 +8894,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 | `version` | prints `hostcare <semver>` | 0 |
 | `check-host` | detects the distribution and prints `supported <family> <id> <version_id>` or `unsupported <reason>`; changes nothing; needs no config | 0 supported, 3 unsupported |
 | `enable [--settings-stdin]` | check-host; `prior.json` (§21.9); installs the missing tooling; writes its drop-ins; holds the runtime packages from the automatic tool; enables the distro units; with `--settings-stdin`, stores the settings doc on stdin as source `cli`; one `run` | 0, 1 failed (everything it changed so far restored), 3, 4, 5 |
-| `disable` | restores `prior.json` exactly; removes the packages it installed, its state dir, `host.prom`, and `<in>` and `<out>` with everything in them (`status.json`, `settings.json`, `request.json`, `running-ops.json`, `maintenance.json`), and on a primary their parent `<root>/hostcare-data/` too (§21.1), on kubernetes the `hostcare` binary itself last (§20.3), each through a directory descriptor (no symlink followed). It never removes `config.json`, the units or, on a primary or worker, the binary: the carrier does, after it, with its leftover rules (§21.15) | 0, 1 (nothing changed), 4, 5 |
+| `disable` | restores `prior.json` exactly; removes the packages it installed, `host.prom`, `<in>` and `<out>` with everything in them (`status.json`, `settings.json`, `request.json`, `running-ops.json`, `maintenance.json`), on a primary their parent `<root>/hostcare-data/` too (§21.1), and last its whole state dir `/var/lib/portcullis-hostcare/` (`prior.json` the last file in it), each through a directory descriptor (no symlink followed). It never removes `config.json`, the units or the binary: the carrier (nodeagent on kubernetes) does, after it (§21.15 step 6) | 0, 1 (nothing changed), 4, 5 |
 | `run` | one run (§21.12) | 0 the run finished (findings are in the status, not the exit code), 1 a step failed (status says which), 4, 5, 6 |
 | `post-boot [--health ok\|unhealthy]` | §21.13 | 0, 1, 4, 5, 6 |
 | `request --kind reboot_now\|reboot_window --actor <a>` | a CLI request, stored in state like a §21.4 file; never held back by `hostcare`'s 24 h limit, but its reboot counts toward it (§21.4); on kubernetes nodeadm's maintenance grant still applies (§21.7) | 0, 2, 4, 5 |
@@ -8924,16 +8927,16 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 - **Root.** The command runs as the operator. Root steps go through `sudo` when not root (the `kube_check_timer_install` pattern). When `sudo` fails, it prints the exact root commands and exits 1. Run as root, it does them directly.
 - **Argument errors** exit 2. `--help` works without `.env` and without an engine.
 - **`enable`** turns host care on for this host only, always on the host itself: on a primary or worker it makes `<in>` / `<out>` (§21.1), runs `hostcare enable` and, on a primary, recreates the Hub with its overlay. On the kubernetes install host it writes the install host's `config.json` (`holds_core` `true`) and runs `sudo nodeagent hostcare enable` (§20.3); the settings options go to the cluster through the Hub (`hub hostcare settings`). Another node is turned on on that node (§20.3). `enable --node ID` is refused (exit 2) with the Hub's text (§21.16): "host care is turned on on the node itself: ./portcullis host enable on the install host, sudo nodeagent hostcare enable on another node, or the join command's --hostcare".
-- **`disable`** on a primary goes in this order; each step runs only after the one before it succeeded:
-    1. it stops the units (`portcullis-host.timer`, `portcullis-host.service`);
-    2. it recreates the Hub without the host-care overlay, so the Hub stops writing `<in>`;
-    3. it runs `hostcare disable` (§21.14). When `prior.json` exists but the binary is missing, it first reinstalls the binary from its checkout; when it can't, it exits 1 and changes nothing more;
-    4. when `prior.json` is absent, or the `<in>` / `<out>` tree (`<root>/hostcare-data/`) is still there after step 3, it removes the leftover tree itself: through directory descriptors, never following a symlink, and refused (exit 1) when a mount is at or under the tree. Without `prior.json` it also removes `hostcare`'s state dir (`/var/lib/portcullis-hostcare/`) and `host.prom`. The package manager's configuration is then reported as not restored, and the command ends with exit 1 after steps 5 and 6;
-    5. it checks that the tree is gone; if it isn't, it exits 1;
-    6. only then it removes `/etc/portcullis-hostcare/` (`config.json`), the binary and the units.
-- A re-run picks up from whatever is left. With nothing left (no units, config, binary, tree, state dir or `host.prom`) it prints "already off" and exits 0.
+- **`disable`** on a primary goes in this order. Each step runs only after the one before it succeeded, with two exceptions, both when `prior.json` is absent: step 3 is skipped, and the exit 1 of step 4 comes only after steps 5 and 6 have run.
+    1. It stops and disables every unit of the carrier: `portcullis-host.timer`, `portcullis-host.service`, `portcullis-host-boot.service` (§21.13) and any request `.path` unit.
+    2. It recreates the Hub without the host-care overlay, so the Hub stops writing `<in>`.
+    3. When `prior.json` (§21.9) exists, it runs `hostcare disable` (§21.14). Before that, a missing binary is reinstalled from the checkout and a missing `config.json` is written again (§21.2); when either fails, it exits 1 and changes nothing more. A `hostcare disable` that fails (an invalid `prior.json` included) ends the command with exit 1: nothing more changes, and the message says what to fix by hand. Without `prior.json` this step is skipped.
+    4. Only when `prior.json` is absent, it removes what is left itself: the `<in>` / `<out>` tree (`<root>/hostcare-data/`), `host.prom` and `hostcare`'s state dir (`/var/lib/portcullis-hostcare/`). It goes through directory descriptors, never follows a symlink, and refuses (exit 1, nothing removed) when a mount is at or under the tree. When the state dir was there without `prior.json`, the package manager's configuration may not have been restored: the command says so and ends with exit 1, after steps 5 and 6.
+    5. It checks that the tree is gone; if it isn't, it exits 1.
+    6. Only then it removes `/etc/portcullis-hostcare/` (`config.json`), the binary and the units.
+- **A re-run** picks up from whatever is left. After a successful `hostcare disable` the state dir is gone (§21.14), so a re-run after an interrupted step 6 skips steps 3 and 4 without a warning, finishes step 6 and exits 0. With nothing left it prints "already off" and exits 0. "Nothing left" is judged from files on disk only: no unit file, `config.json`, binary, tree, state dir or `host.prom`, and the Hub's exported compose files without the host-care overlay. It never needs the container engine.
 - **On a worker** `disable` is the same without step 2; its tree is `<root>/worker-data/hostcare`.
-- **On kubernetes** nodeagent runs `hostcare disable` (on its off order, §20.3), then applies steps 4 and 5 to its tree `/var/lib/portcullis/nodeagent/hostcare`. When `prior.json` exists but the binary is missing, it first downloads the binary again as `nodeagent hostcare enable` does (`/node/hostcare-<arch>`, checked against the `GET /node/v1/hostcare` answer's `hostcare_sha256`, §20.3); when it can't, it exits 1 and changes nothing more.
+- **On kubernetes** nodeagent does steps 3 to 6 for its own tree `/var/lib/portcullis/nodeagent/hostcare` (it has no units and no Hub to recreate). In step 3 a missing binary is downloaded again as `nodeagent hostcare enable` does (`/node/hostcare-<arch>`, checked against the `GET /node/v1/hostcare` answer's `hostcare_sha256`, §20.3), and a missing `config.json` is written again as `nodeagent hostcare enable` writes it. In step 6 nodeagent removes `config.json` and the binary, also when there was no `prior.json`. It runs these steps on an off order (§20.3), or locally with **`sudo nodeagent hostcare disable`**, the same steps under nodeagent's lock. A disable that exits 1 keeps the host-care directory, and an off order is then tried again at the next poll.
 - **On the kubernetes install host**, `./portcullis host disable` turns host care off through the Hub's off (nodeadm `POST /v1/hostcare/off`, §20.2): alone, this host's own node only (`hub hostcare node <this node> off`); `--node ID`, that node (`hub hostcare node <id> off`); `--all-nodes`, every node, this host included (`hub hostcare cluster off`, `"*"`). `--node` and `--all-nodes` together, or either one off the kubernetes install host, exit 2.
 - **Workers.** `worker_role_guard` allows `host` on a worker.
 - **`status`** prints the Host block (`./portcullis status` shows the same block). `--json` prints `{"enabled": bool, "status": <status doc>|null, "stale": bool, "problems": [...]}`. On kubernetes, `--json` prints `{"nodes": [{"node", "enabled", "status", "last_off"}]}` from the Hub.
@@ -8959,5 +8962,5 @@ Each is written in full in its own section, marked **NEW (host care)**:
 - **§17.4:** the agent's `/v1/hostcare/…` routes and the Hub's pushes.
 - **§17.7:** `./portcullis host …` on a worker, `worker-data/hostcare/`.
 - **§20.2:** nodeadm's internal `/v1/hostcare…` routes (settings, off, requests, running ops), the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's five new paths.
-- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and its `--hostcare` option, `nodeagent hostcare enable`, off orders, and nodeagent's upgrade.
+- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and its `--hostcare` option, `nodeagent hostcare enable` and `nodeagent hostcare disable`, off orders, and nodeagent's upgrade.
 - **§20.4:** the two hostcare sums in `POST /v1/agent/upgrade`.
