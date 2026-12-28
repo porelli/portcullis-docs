@@ -514,6 +514,7 @@ them. Any password field fails the test.
     The cert-only session opens a default-template app, and enroll's `/self` and `/api/self/renew` answer `404` for it (the cert-only renewal is `e2e-signin`'s `yubikey_cert_renew`: this job runs no Hub).
 13. A revoked YubiKey certificate is rejected.
 14. A certificate from a foreign CA is rejected in the TLS handshake.
+15. `directory_only` (contract §8.1 "Directory people only"): the setup step makes a Keycloak-local `testshadow` (admin API, with a password) **before** the LLDAP person `testshadow` (in `users_e2e`), its setup link and its YubiKey certificate. The setup link (the invite identity provider's broker flows), the certificate (the browser flow's X.509) and the password grant (`admin-cli`, 400 `invalid_grant` with the text) are each refused with "This account isn't in the directory; ask your administrator" and a `LOGIN_ERROR` `not_in_directory`, no passkey registered; `portcullis-enroll`'s service account still gets client-credentials tokens; with the local account deleted, a new setup link signs the directory person `testshadow` in to `app.` (`X-Forwarded-User: testshadow`).
 
 `login_theme_brand`: on the first Keycloak sign-in page the `portcullis` theme loads `css/portcullis.css`, the header's `::before` shows `portcullis-mark.svg`, and the page's `link[rel=icon]` answers `200` with the pinned `favicon.ico` bytes; the gate is drawn (`#keycloak-bg::before` shows `portcullis-gate.svg`, `::after` `portcullis-arch.svg`, the drop animation, `js/portcullis-gate.js` loaded).
 
