@@ -593,13 +593,14 @@ moved), it asks again: running `on` or `off` twice is safe, and never
 leaves a node half in maintenance.
 
 **Host care.** A reboot by [host care](kubernetes.md#host-care), which is
-optional, uses this same maintenance route with more limits. A node gets a
-window only inside its host-care window or for a pending reboot request from
-the Hub, at most once in 24 hours, only while no operation is running and no
-admin window is open on it, and one node at a time. Host care never confirms a
-refusal: a database upgrade, lost quorum or fewer than 3 servers left working
-postpones the reboot. An admin's `./portcullis ha maintenance` works as
-before, and `on` takes over a window host care opened.
+optional, uses this same maintenance route with more limits. Portcullis runs
+the same with host care off. A node gets a window only inside its host-care
+window or for a pending reboot request from the Hub, at most once in 24 hours,
+only while no operation is running and no admin window is open on it, and one
+node at a time. Host care never confirms a refusal: a database upgrade, lost
+quorum or fewer than 3 servers left working postpones the reboot. An admin's
+`./portcullis ha maintenance` works as before, and `on` takes over a window
+host care opened.
 
 ### Removing a node
 

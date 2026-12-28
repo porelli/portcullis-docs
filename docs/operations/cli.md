@@ -1720,7 +1720,7 @@ primary or worker doesn't wait for it
 A reboot starts only when each step passes, in this order:
 
 1. No hold is set.
-2. No reboot was started in the last 24 h. This covers automatic reboots and
+2. No reboot by host care in the last 24 h. This covers automatic reboots and
    requests from the Hub. A [`host reboot`](#host-reboot) is not held back by
    this limit, but it counts toward it.
 3. No Portcullis operation is running. If that can't be told, it counts as running.
@@ -1884,7 +1884,7 @@ curl -fsSL https://example.org/node/join.sh | sudo sh -s -- --hostcare
 ```
 
 !!! warning "`enable` on the install host sets the whole cluster"
-    When the install host's node is off, `enable` sends a full set of settings
+    When host care is off on the install host's node, `enable` sends a full set of settings
     to the cluster. Options you leave out become the defaults and replace what
     was chosen in the Hub, for every node. Pass the settings you want to keep.
     On a node that is already on, `enable` changes nothing.

@@ -2572,8 +2572,9 @@ reboots. A worker's apps are down while it reboots.
 
 If a server is reachable but its host care has stopped reporting, the card is
 stale and the buttons still work: the request runs when host care next runs, if
-it is still valid. An [offline worker](servers.md#when-something-is-down) takes
-no request.
+it is still valid. For an [offline worker](servers.md#when-something-is-down),
+the card shows its last good report as stale, marked "server offline". An
+offline worker takes no request.
 
 **Hold.** If a server comes back unhealthy after a reboot, its card shows the
 hold and why, and no further reboot starts. Fix the cause, then run

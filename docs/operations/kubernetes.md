@@ -302,8 +302,9 @@ operating system, and Portcullis runs the same with it off. It is turned on
   without `--hostcare` doesn't get the program at join.
 
 The settings are cluster-wide. After `enable`, change them in the
-[Hub](hub.md#host-care). Running `enable` on the install host while its node
-is off [replaces them for every node](cli.md#host-care-on-kubernetes).
+[Hub](hub.md#host-care). Running `enable` on the install host while host care
+is off on that host's node
+[replaces them for every node](cli.md#host-care-on-kubernetes).
 
 A node puts itself into maintenance for host care only inside its host-care
 window, or while a reboot request from the Hub is pending, and at most once in

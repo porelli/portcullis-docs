@@ -87,9 +87,10 @@ The Vault metrics token is an orphan token without the default policy, with a
 
 ### Host care metrics
 
-[Host care](cli.md#host-care) is optional. While it is off on a server, that
-server has no `portcullis_host_*` series. While it is on, the server's figures
-reach Prometheus by one of three paths:
+[Host care](cli.md#host-care) is optional, and Portcullis runs the same with it
+off. While it is off on a server, that server has no `portcullis_host_*`
+series. While it is on, the server's figures reach Prometheus by one of three
+paths:
 
 | Server | Source | Job | `server` label |
 |--------|--------|-----|----------------|

@@ -2038,8 +2038,8 @@ AppRole is least-privilege" checks the SSH paths on the real stack after
 
 ### `hostcare-rust` (the host care binary)
 
-[Host care](cli.md#host-care) is optional, and its binary `hostcare` has a
-job of its own. The job runs:
+[Host care](cli.md#host-care) is optional: Portcullis runs the same with it
+off. Its binary `hostcare` has a job of its own. The job runs:
 
 - the Rust crate check (`.github/ci/rust-crate-check.sh hostcare`) and the
   [Rust hardening](#rust-hardening) checks: the shared lint table, `cargo
@@ -2082,7 +2082,7 @@ collect. The last two always run.
 
 | Step | What it does |
 |------|--------------|
-| Snapshot | `.github/ci/hostcare-prior-check.sh` records, per VM: hash, mode and owner of the apt, needrestart and systemd files and of host care's own paths; the apt timer and host care unit states; every package and version; the running kernel |
+| Snapshot | `.github/ci/hostcare-prior-check.sh` records, per VM: hash, mode and owner of the apt, needrestart and systemd files and of host care's own paths; the states of `apt-daily.timer`, `apt-daily-upgrade.timer`, `unattended-upgrades.service` and the host care units; every package and version; the running kernel |
 | Freeze | Host care must not upgrade anything real. An apt pin puts every Ubuntu archive at `-1`. A local signed `file://` repository, shaped like the Ubuntu security pocket, offers one test package: `pc-hc-e2e` 1.0 installed, 1.1 available |
 | Put back | Disables host care, removes the test package, repository, pin and added kernels, reboots if the running kernel changed, resets the VM, then compares it with the snapshot |
 
@@ -2091,7 +2091,8 @@ the job fails and the difference is in the job summary. A matching golden
 snapshot is then restored. With none, the VM gets the marker
 `/var/lib/e2e-hostcare-dirty`, and the access step of the VM jobs refuses to
 start until a golden restore or a reset by hand removes it. The HA VM job's
-reset also disables host care first, and fails if any host care file is left.
+reset first runs `hostcare disable` where `prior.json` exists, and fails if any
+host care file is left.
 
 Scenarios (`tests/e2e/e2e_hostcare.py`):
 
