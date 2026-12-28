@@ -85,6 +85,44 @@ The Vault metrics token is an orphan token without the default policy, with a
 `vault init` recreates it when less than a year is left (it raises the
 `token/` mount's max TTL to allow this).
 
+### Host care metrics
+
+[Host care](cli.md#host-care) is optional. While it is off on a server, that
+server has no `portcullis_host_*` series. While it is on, the server's figures
+reach Prometheus by one of three paths:
+
+| Server | Source | Job | `server` label |
+|--------|--------|-----|----------------|
+| Single server or primary | `monitoring/textfile/host.prom`, written by the host care run | `portcullis` (textfile exporter) | `primary` |
+| [Worker](servers.md) | The agent's `GET /v1/metrics`, fetched over the tunnel | `link` (keeps `portcullis_host_*`) | the server id |
+| [Kubernetes](kubernetes.md) node | nodeadm's `:9105`, from each node's last report | `nodeadm` | the node name |
+
+Prometheus scrapes `nodeadm` only with
+[high availability](high-availability.md) on. On Kubernetes without it, node
+figures and their alerts don't reach Prometheus. Use the Hub or
+[`./portcullis host status`](cli.md#host-status) there.
+
+| Metric | Labels | Value |
+|--------|--------|-------|
+| `portcullis_host_info` | `server`, `carrier` (`primary`, `worker`, `kubernetes`), `os` (id and version), `version` | 1 |
+| `portcullis_host_status_timestamp_seconds` | `server` | When the last report was written |
+| `portcullis_host_run_ok` | `server` | 1 when the last run's `run` check is ok |
+| `portcullis_host_updates_pending` | `server`, `kind` (`security`, `other`, `held`) | Count |
+| `portcullis_host_reboot_required` | `server` | 0 or 1 |
+| `portcullis_host_reboot_required_since_timestamp_seconds` | `server` | Since when; absent when no reboot is required |
+| `portcullis_host_reboot_mode` | `server`, `mode` | 1; absent without settings |
+| `portcullis_host_reboot_grace_seconds` | `server` | Grace period; absent without settings |
+| `portcullis_host_reboot_scheduled_timestamp_seconds` | `server`, `kind` (`auto`, `requested`) | When; absent when none is scheduled |
+| `portcullis_host_reboot_postponed` | `server`, `reason` | 1; absent when not postponed |
+| `portcullis_host_reboot_hold` | `server` | 0 or 1 |
+| `portcullis_host_check_severity` | `server`, `check` | 0 ok, 1 note, 2 warning, 3 critical |
+| `portcullis_host_kernel_error_last_timestamp_seconds` | `server`, `category`, `severity` | Newest kernel error of that category and severity |
+| `portcullis_host_os_eol_timestamp_seconds` | `server` | End of life of the distribution release; absent when unknown |
+
+`check` is one of `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`,
+`failed_units`, `os_eol`, `reboot_pending`, `updates_tool`. `category` is one of
+`io_error`, `fs_readonly`, `oom_kill`, `machine_check`, `segfault`.
+
 ### Front-door metrics (high availability)
 
 The front door (`domains frontdoor`) serves on `:9106`:
@@ -169,6 +207,32 @@ The high-availability alerts are [below](#high-availability-alerts).
 
 Core CI runs `promtool test rules monitoring/prometheus/tests/alerts_test.yml`,
 which covers the main rules.
+
+### Host care alerts
+
+These fire only for servers with [host care](cli.md#host-care) on, and only
+where Prometheus gets their [metrics](#host-care-metrics). Each names the
+server. Notes (severity 1) never alert.
+
+| Alert | Fires when | `for` | Severity | What to do |
+|-------|-----------|-------|----------|------------|
+| `PortcullisHostFilesystemReadOnly` | The kernel reported a filesystem going read-only in the last 7 days | 0m | critical | Check the disk and the filesystem |
+| `PortcullisHostHardwareError` | The kernel reported a machine check (hardware error) in the last 7 days | 0m | critical | Check the hardware |
+| `PortcullisHostRebootSoon` | An automatic reboot is less than 24 h away | 0m | critical | Expect downtime. Mode `B` stops automatic reboots |
+| `PortcullisHostRebootPostponed` | A due reboot was postponed (label `reason`) | 0m | critical | Read the reason in [`./portcullis host status`](cli.md#host-status) or the Hub, and fix it |
+| `PortcullisHostRebootHold` | A server came back unhealthy after a reboot; reboots are stopped | 0m | critical | Fix the cause, then run [`./portcullis host clear-hold`](cli.md#host-clear-hold) on it (the link covers other Kubernetes nodes) |
+| `PortcullisHostBootSpaceLow` | `/boot` has less than 20 % or 100 MiB free | 15m | critical | Free space in `/boot` |
+| `PortcullisHostOSPastEndOfLife` | The distribution release is past its end of life | 1h | critical | Upgrade the distribution (host care does not) |
+| `PortcullisHostRebootOverdue` | Mode `B`, and a reboot has been pending longer than the grace period | 1h | warning | Ask for a reboot: [`./portcullis host reboot`](cli.md#host-reboot) |
+| `PortcullisHostDiskLow` | Less than 10 % free on `/` or on the engine's data disk | 15m | warning | Free space |
+| `PortcullisHostClockNotSynced` | The clock is not synchronised | 30m | warning | Fix time synchronisation |
+| `PortcullisHostFailedUnits` | A systemd unit has failed | 30m | warning | `systemctl --failed` on the server |
+| `PortcullisHostDiskErrors` | The kernel reported an I/O error in the last 24 h | 0m | warning | Check the disk; replace it if it is failing |
+| `PortcullisHostCareStale` | No new report for over 3 h | 15m | warning | Run [`./portcullis host status`](cli.md#host-status) and check that the hourly run works |
+
+`PortcullisHostCareStale` needs a last report to judge. A server that stops
+being scraped has no series, so this alert stays quiet. For a worker,
+`PortcullisServerDown` covers that.
 
 ## High availability alerts
 
