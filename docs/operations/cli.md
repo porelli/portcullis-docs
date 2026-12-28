@@ -1711,6 +1711,12 @@ before a reboot.
 | `B` | Never by itself. You ask for it; after the grace period it is reported as a warning |
 | `C` (default) | In the first window after the grace period, announced at least 24 h before |
 
+A **window** is the set of days, the start time and the length set with
+`--window` or in the Hub, in the server's time zone. Automatic reboots and
+`--at window` requests start only inside it. `--at now` on a single server,
+primary or worker doesn't wait for it
+([Kubernetes](#host-care-on-kubernetes) does).
+
 A reboot starts only when each step passes, in this order:
 
 1. No hold is set.
@@ -1745,8 +1751,9 @@ RHEL-family 9 or 10. Anything else is refused with nothing installed.
 | `--grace DAYS` | `14` | 1 to 90 days |
 | `--security-only`, `--all-updates` | security only | Which updates are installed automatically |
 
-An option you leave out gets its default, also when you run `enable` again. A
-later change in the Hub replaces these settings.
+An option you leave out gets its default, also when you run `enable` again
+(a [Kubernetes](#host-care-on-kubernetes) node that is already on changes
+nothing). A later change in the Hub replaces these settings.
 
 It records the package manager's configuration first, installs the missing
 tools, and then changes:
@@ -1757,12 +1764,14 @@ tools, and then changes:
 | RHEL family (dnf4) | Installs `dnf-automatic` if missing, rewrites `/etc/dnf/automatic.conf` (apply updates, never reboot, runtime packages excluded) and enables its timer |
 | Fedora (dnf5) | Installs `dnf5-plugin-automatic` if missing, writes `/etc/dnf/dnf5-plugins/automatic.conf` with the same settings and enables its timer |
 
-It also builds the root-owned `hostcare` program from the checkout and installs
-four systemd units: `portcullis-host.timer` (hourly), `portcullis-host.service`,
+On a single server, primary or worker it also builds the root-owned `hostcare`
+program from the checkout and installs four systemd units:
+`portcullis-host.timer` (hourly), `portcullis-host.service`,
 `portcullis-host-request.path` (acts on a reboot request) and
-`portcullis-host-boot.service` (the check after a reboot). On a primary it then
-restarts the Hub so the Hub can reach host care. On a worker the agent must be
-ready ([`worker status`](#worker-status)).
+`portcullis-host-boot.service` (the check after a reboot). A single server or
+primary then restarts the Hub so the Hub can reach host care. On a worker the
+agent must be ready ([`worker status`](#worker-status)). Kubernetes nodes get
+no units: `nodeagent` runs host care.
 
 ### host disable
 
@@ -1771,7 +1780,9 @@ ready ([`worker status`](#worker-status)).
 ./portcullis host disable --hub-only
 ```
 
-Turns host care off. It stops and disables the units, then puts the package
+Turns host care off. On a single server, primary or worker it stops and
+disables the units; a single server or primary then restarts the Hub without
+host care's folder. Next it puts the package
 manager's files (content, mode and owner) and units back as they were before
 `enable`. It removes only the packages `enable` installed, then host care's own
 files, state, program and units.
@@ -1781,7 +1792,8 @@ files, state, program and units.
     of yours to one of the files in the table above before you turn it off.
 
 If the record of the old configuration is damaged, `disable` stops and says what
-to fix. If the record is gone, it removes host care, warns that the package
+to fix. By then the units are already disabled and the Hub restarted; nothing is
+restored or removed. If the record is gone, it removes host care, warns that the package
 manager's configuration was not restored, and exits 1. After another failure,
 run it again: it continues with what is left.
 
@@ -1830,16 +1842,18 @@ Asks for a reboot, also in mode `B`. Refused while host care is off.
 
 | Option | Meaning |
 |--------|---------|
-| `--at window` | In the next window (default) |
-| `--at now` | As soon as the safety steps allow; the request expires after 6 h |
+| `--at window` | In the next window (default); the request expires at the end of the first window that starts after it |
+| `--at now` | At once, without waiting for the window (not on [Kubernetes](#host-care-on-kubernetes)); the request expires after 6 h |
 
 A requested reboot needs no 24 h announcement. It still goes through every step
 in [When it reboots](#when-it-reboots) except the 24 h limit. It counts as the
 last reboot, so the next automatic or Hub-requested one waits 24 h.
 
-On Kubernetes it still needs the cluster's maintenance window, so the node's
-host-care window and the cluster's limit of one window per node in 24 h apply,
-also to `--at now`.
+On Kubernetes, `--at now` still waits for the cluster to grant a maintenance
+window. The cluster grants one inside the host-care window, at most once per
+node in 24 h. It grants one outside the window only for a reboot request made in
+the Hub, never for this command. So `--at now` can expire after 6 h before a
+window starts: use `--at window` unless the window starts within 6 h.
 
 ### host clear-hold
 
@@ -1861,12 +1875,23 @@ itself:
 |------|---------|
 | The install host | `./portcullis host enable` |
 | A node already joined | `sudo nodeagent hostcare enable` |
-| A new node | Add `--hostcare` to the join command ([`node add`](#node-add)) |
+| A new node | Add `-s -- --hostcare` to the join command [`node add`](#node-add) prints |
+
+For a new node the command then reads:
+
+```bash
+curl -fsSL https://example.org/node/join.sh | sudo sh -s -- --hostcare
+```
+
+!!! warning "`enable` on the install host sets the whole cluster"
+    When the install host's node is off, `enable` sends a full set of settings
+    to the cluster. Options you leave out become the defaults and replace what
+    was chosen in the Hub, for every node. Pass the settings you want to keep.
+    On a node that is already on, `enable` changes nothing.
 
 The other `./portcullis host` commands run on the install host only:
 
-- The settings are cluster-wide. `enable` on the install host writes them from
-  its options; on a node that is already on, it changes nothing.
+- The settings are cluster-wide.
 - `disable` turns off this host's node. `--node ID` turns off another node,
   which acts at its next poll (within 5 minutes). `--all-nodes` turns off all of
   them and waits up to 15 minutes. `sudo nodeagent hostcare disable` turns off
