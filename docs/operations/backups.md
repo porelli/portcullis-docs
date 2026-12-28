@@ -102,6 +102,7 @@ sign-in is down), take many times longer than the core data needs. So:
   ```
 
   `--without-app-backups` skips the pair for a fast core-only restore.
+
 - **The room is checked first.** Before a restore (or
   `--app-backups-only`) changes anything, the paired snapshot's instance
   backups must fit, with 5 % and 1 MiB to spare. Its size comes from the
