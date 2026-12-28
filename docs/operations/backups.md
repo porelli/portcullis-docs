@@ -72,7 +72,9 @@ sign-in is down), take many times longer than the core data needs. So:
   `name`) and `domain=<domain>`, which pair them. If the instance backups'
   upload fails (restic keeps whatever it read, so that partial snapshot is
   forgotten by its id), `--offsite` fails before the core goes up; if the
-  core upload fails, the run's instance-backups snapshot is forgotten. So a
+  core upload fails, the run's snapshots are forgotten by id: the
+  instance-backups one and any core snapshot restic saved anyway (restic
+  exits `3` but still saves a snapshot when some files can't be read). So a
   core snapshot never exists without its pair, and `latest` always has one.
   The [scheduled backup](#schedule-systemd-timer) runs `--offsite`, so it
   uploads both.
@@ -81,8 +83,10 @@ sign-in is down), take many times longer than the core data needs. So:
   so the same backup) is kept as it is. `hub_data` is replaced except its
   `backups/`, and whatever instance backups the restored backup holds (the
   mail provider's archive, all of them with `--with-app-backups`, or an
-  older backup's) are added to it. They are written as the Hub (uid
-  `10001`), never as root, and never through a link: a link named
+  older backup's) are added to it, never unpacked twice. They are written
+  as the Hub (uid `10001`) with mode `0600`, never as root, each through a
+  temporary name of its own (never the Hub's `*.partial`, removed if
+  anything fails), and never through a link: a link named
   `backups` is replaced by a directory, and an archive whose path crosses a
   link already there is refused and named (the restore goes on, then exits
   `1`). `restore --from-offsite` then adds the paired snapshot's files the
@@ -98,6 +102,18 @@ sign-in is down), take many times longer than the core data needs. So:
   ```
 
   `--without-app-backups` skips the pair for a fast core-only restore.
+- **The room is checked first.** Before a restore (or
+  `--app-backups-only`) changes anything, the paired snapshot's instance
+  backups must fit, with 5 % and 1 MiB to spare. Its size comes from the
+  snapshot; if that doesn't fit, a dry run over the snapshot counts only
+  the archives not already on the server before refusing. On Docker and
+  Podman it is measured against the free space where `hub_data` lives (a
+  throwaway container runs `df` on the volume). The instance backups inside
+  the local backup itself, with `--with-app-backups`, aren't counted on
+  Docker and Podman. On Kubernetes it is measured against the `hub-backups`
+  claim (see [Kubernetes](#kubernetes)). If they don't fit, the restore is
+  refused with nothing changed: free some space, or restore with
+  `--without-app-backups` and add them later with `--app-backups-only`.
 
 App data in Hub-managed apps (their own `portcullis_*` volumes) is **not** part
 of the core backup.
@@ -272,6 +288,10 @@ How the upload runs:
   instance-backups snapshot whose core snapshot is gone is forgotten by id,
   and one `prune` follows. The two series always agree: every core snapshot
   kept has its pair.
+
+Use **one restic repository per server**: retention and the pairing count
+every snapshot of host `portcullis` in it, so two servers sharing one
+repository would prune each other's backups.
 
 `sftp:` and `rclone:` repositories are not supported: the container has
 neither SSH keys nor rclone. Use `rest:` with
@@ -527,9 +547,11 @@ are read and written:
   emptying it (an archive of the same name there is kept), and moves a
   Docker / Podman backup's instance backups from `hub_data` into it the
   same way. Before anything is restored, it checks they fit: the bytes of
-  the archives not already in `hub-backups`, plus 5 % and 1 MiB, next to
-  what it holds, within its capacity. If not, the restore is refused with
-  nothing changed (grow the claim and restore again).
+  the backup's archives not already in `hub-backups`, plus the paired
+  off-host snapshot's (its size, or a dry run over it when that doesn't
+  fit), plus 5 % and 1 MiB, next to what it holds, within its capacity. If
+  not, the restore is refused with nothing changed (grow the claim and
+  restore again).
 - **`backup schedule`** adds `--offsite` when a backup destination is set,
   but still writes units that require `docker.service`.
   On a host without Docker, run `./portcullis backup --offsite` from your

@@ -677,7 +677,7 @@ never detects Kubernetes: run `init --runtime kubernetes` first
 | `--allow-empty-lldap` | Start even if LLDAP has no users (their Keycloak copies and passkeys are then removed) |
 | `--from-offsite` | Restore from the restic repository |
 | `--without-app-backups` | With `--from-offsite`: don't restore the paired instance-backups snapshot |
-| `--app-backups-only` | With `--from-offsite`: restore only `SNAPSHOT`'s paired instance-backups snapshot, adding files (nothing else is restored or stopped) |
+| `--app-backups-only` | With `--from-offsite`: restore only `SNAPSHOT`'s paired instance-backups snapshot, adding files (nothing else is restored or stopped). Refused, with nothing added, if they don't fit ([the room check](backups.md)) |
 | `--list` | List local backups (`--offsite`: restic snapshots) |
 
 ---
