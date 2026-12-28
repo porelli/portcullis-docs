@@ -106,6 +106,12 @@ the core checkout: `./portcullis`. There are no other scripts.
 | | [`mail restore-hold clear`](#mail-restore-hold-clear) | Lift a core restore's stale hold on the provider |
 | SSH | [`ssh enroll-self`](#ssh-enroll-self) | Enrol this server as a managed SSH host |
 | | [`ssh breakglass-cert`](#ssh-breakglass-cert) | Sign an emergency SSH certificate in Vault when the Hub is down |
+| Host care | [`host enable`](#host-enable) | Turn host care on: updates, reboot policy, checks |
+| | [`host disable`](#host-disable) | Turn it off and restore the package manager's configuration |
+| | [`host status`](#host-status) | Updates, reboot pending or scheduled, kernel errors, checks |
+| | [`host run`](#host-run) | Run the hourly check now |
+| | [`host reboot`](#host-reboot) | Ask for a reboot now or in the next window |
+| | [`host clear-hold`](#host-clear-hold) | Clear the hold set after an unhealthy reboot |
 | Kubernetes | [`kube check`](#kube-check) | Refresh the cluster check the Hub reads (`init`'s timer: every 6 h) |
 | | [`kube params-sync`](#kube-params-sync) | Rewrite the admission params from the cluster addresses (its timer: every 30 s) |
 | | [`node add`](#node-add) | A join code for a new cluster node (the code on stdout, once) |
@@ -1667,6 +1673,209 @@ writes the roles from its grants). The key file is one public key line
 `secrets/ssh/breakglass.jsonl` (0640, group 10001); the Hub records it in its
 audit (`ssh.certificate.breakglass`) and raises a doctor warning at its next
 start.
+
+## Host care
+
+Host care looks after the server's operating system. It installs security
+updates, removes old kernels, reboots in a window you choose, and holds further
+reboots after a bad boot. It is optional and off by default. Portcullis runs the
+same with it off, and nothing is written for it while it is off.
+
+Each server is turned on by itself, on that server:
+
+| Server | Where to run `enable` | What runs it | Settings come from |
+|--------|-----------------------|--------------|--------------------|
+| Single server or primary | `./portcullis host enable` on it | A systemd timer, hourly | `enable`'s options, then the [Hub](hub.md) |
+| [Worker](servers.md) | `./portcullis host enable` on the worker | The same systemd timer | `enable`'s options, then the Hub, through the worker's agent |
+| [Kubernetes](kubernetes.md) node | On the node itself ([below](#host-care-on-kubernetes)) | `nodeagent`, hourly | One set for the whole cluster, changed in the Hub |
+
+The Hub can change settings and ask for a reboot. It can turn host care off (on
+Kubernetes), never on. For the files, units and root access see
+[Hardening](hardening.md); for alerts and metrics see
+[Monitoring](monitoring.md).
+
+`./portcullis host` runs as the operator and uses `sudo` for the root steps.
+When `sudo` fails, `enable` and `disable` print the exact commands to run and
+exit 1. Run as root, they do the steps directly.
+
+### When it reboots
+
+Updates that need a reboot wait for it. So do upgrades of the container runtime
+(Docker, containerd, Podman, k3s and their helpers): the automatic updates never
+install them, because that stops every container. Host care installs them right
+before a reboot.
+
+| Mode | When a pending reboot happens |
+|------|-------------------------------|
+| `A` | In the first window at least 24 h after it is announced |
+| `B` | Never by itself. You ask for it; after the grace period it is reported as a warning |
+| `C` (default) | In the first window after the grace period, announced at least 24 h before |
+
+A reboot starts only when each step passes, in this order:
+
+1. No hold is set.
+2. No reboot was started in the last 24 h. This covers automatic reboots and
+   requests from the Hub. A [`host reboot`](#host-reboot) is not held back by
+   this limit, but it counts toward it.
+3. No Portcullis operation is running. If that can't be told, it counts as running.
+4. On a server that holds the core, a [backup](#backup) succeeds.
+5. On Kubernetes, the cluster grants the node a maintenance window.
+6. The running containers are noted (single server, primary and worker).
+7. The held runtime upgrades are installed.
+8. Steps 3 and 5 are checked again, then the server reboots.
+
+A failed step postpones the reboot and raises an alert. After the reboot, host
+care checks the server's health for up to 15 minutes. If it fails, a **hold**
+stops all further reboots until you [clear it](#host-clear-hold).
+
+### host enable
+
+```
+./portcullis host enable [--mode A|B|C] [--window SPEC] [--grace DAYS] [--all-updates | --security-only]
+```
+
+Turns host care on for this host. It needs systemd and a supported
+distribution: Debian 12 or 13, Ubuntu 24.04 or 26.04, Fedora 44 or 45, or a
+RHEL-family 9 or 10. Anything else is refused with nothing installed.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--mode MODE` | `C` | `A`, `B` or `C`: see [When it reboots](#when-it-reboots) |
+| `--window SPEC` | `sun@03:00+120` | `<days>@HH:MM[+minutes]`: `daily` or a comma list of `mon` … `sun`; 60 to 360 minutes (default 120); the server's time zone. Examples: `daily@04:30`, `sat,sun@02:00+180` |
+| `--grace DAYS` | `14` | 1 to 90 days |
+| `--security-only`, `--all-updates` | security only | Which updates are installed automatically |
+
+An option you leave out gets its default, also when you run `enable` again. A
+later change in the Hub replaces these settings.
+
+It records the package manager's configuration first, installs the missing
+tools, and then changes:
+
+| Distribution | Changes |
+|--------------|---------|
+| Debian, Ubuntu | Installs `unattended-upgrades` and `needrestart` if missing. Adds `/etc/apt/apt.conf.d/52portcullis-hostcare` (automatic updates, no automatic reboot or kernel removal, runtime packages held) and a needrestart drop-in that lists services instead of restarting them. Enables `apt-daily.timer` and `apt-daily-upgrade.timer` |
+| RHEL family (dnf4) | Installs `dnf-automatic` if missing, rewrites `/etc/dnf/automatic.conf` (apply updates, never reboot, runtime packages excluded) and enables its timer |
+| Fedora (dnf5) | Installs `dnf5-plugin-automatic` if missing, writes `/etc/dnf/dnf5-plugins/automatic.conf` with the same settings and enables its timer |
+
+It also builds the root-owned `hostcare` program from the checkout and installs
+four systemd units: `portcullis-host.timer` (hourly), `portcullis-host.service`,
+`portcullis-host-request.path` (acts on a reboot request) and
+`portcullis-host-boot.service` (the check after a reboot). On a primary it then
+restarts the Hub so the Hub can reach host care. On a worker the agent must be
+ready ([`worker status`](#worker-status)).
+
+### host disable
+
+```
+./portcullis host disable [--node ID | --all-nodes]
+./portcullis host disable --hub-only
+```
+
+Turns host care off. It stops and disables the units, then puts the package
+manager's files (content, mode and owner) and units back as they were before
+`enable`. It removes only the packages `enable` installed, then host care's own
+files, state, program and units.
+
+!!! warning "Edits made while host care is on are lost"
+    `disable` restores the files it recorded at `enable`. Copy any later change
+    of yours to one of the files in the table above before you turn it off.
+
+If the record of the old configuration is damaged, `disable` stops and says what
+to fix. If the record is gone, it removes host care, warns that the package
+manager's configuration was not restored, and exits 1. After another failure,
+run it again: it continues with what is left.
+
+`--node` and `--all-nodes` are for a
+[Kubernetes](#host-care-on-kubernetes) install host.
+
+`--hub-only` restarts the Hub without host care's folder. You need it only as
+the middle step of the commands printed when `sudo` fails. It needs no root,
+runs on a single server or primary only, and is refused while host care's units are
+enabled or running.
+
+### host status
+
+```
+./portcullis host status [--json]
+```
+
+Prints the Host block: mode, window and grace period, pending and held updates,
+the reboot (scheduled, postponed with the reason, or held), kernel errors and
+every check that isn't ok. While host care is off it is one line saying so.
+
+[`status`](#status) shows the same block. Host care's findings never change the
+exit code of `./portcullis status`.
+
+| Option | Meaning |
+|--------|---------|
+| `--json` | `enabled`, `status`, `stale` (no report for over 2 h) and `problems`. `./portcullis status --json` has them under `host`. On a Kubernetes install host: `nodes`, one entry per node |
+
+### host run
+
+```
+./portcullis host run
+```
+
+Runs the hourly check now (root through `sudo`). A run can reboot the server if
+a reboot is due. It says so if a run is already going. Refused while host care
+is off.
+
+### host reboot
+
+```
+./portcullis host reboot [--at window|now]
+```
+
+Asks for a reboot, also in mode `B`. Refused while host care is off.
+
+| Option | Meaning |
+|--------|---------|
+| `--at window` | In the next window (default) |
+| `--at now` | As soon as the safety steps allow; the request expires after 6 h |
+
+A requested reboot needs no 24 h announcement. It still goes through every step
+in [When it reboots](#when-it-reboots) except the 24 h limit. It counts as the
+last reboot, so the next automatic or Hub-requested one waits 24 h.
+
+On Kubernetes it still needs the cluster's maintenance window, so the node's
+host-care window and the cluster's limit of one window per node in 24 h apply,
+also to `--at now`.
+
+### host clear-hold
+
+```
+./portcullis host clear-hold
+```
+
+Clears the hold set after an unhealthy reboot. Find and fix the cause first:
+[`host status`](#host-status) shows why the hold was set. On a Kubernetes node
+other than the install host, run
+`sudo /usr/local/lib/portcullis/hostcare clear-hold --actor <you>`.
+
+### Host care on Kubernetes
+
+[Kubernetes](kubernetes.md) is experimental. Turn each node on from the node
+itself:
+
+| Node | Command |
+|------|---------|
+| The install host | `./portcullis host enable` |
+| A node already joined | `sudo nodeagent hostcare enable` |
+| A new node | Add `--hostcare` to the join command ([`node add`](#node-add)) |
+
+The other `./portcullis host` commands run on the install host only:
+
+- The settings are cluster-wide. `enable` on the install host writes them from
+  its options; on a node that is already on, it changes nothing.
+- `disable` turns off this host's node. `--node ID` turns off another node,
+  which acts at its next poll (within 5 minutes). `--all-nodes` turns off all of
+  them and waits up to 15 minutes. `sudo nodeagent hostcare disable` turns off
+  the node you run it on.
+- `status` shows every node. `run`, `reboot` and `clear-hold` act on the install
+  host's node only.
+
+Nodes reboot one at a time, each drained first. A single-node cluster reboots
+without a drain, and sign-in is down meanwhile.
 
 ## Kubernetes
 
