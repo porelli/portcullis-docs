@@ -220,7 +220,7 @@ server. Notes (severity 1) never alert.
 | `PortcullisHostHardwareError` | The kernel reported a machine check (hardware error) in the last 7 days | 0m | critical | Check the hardware |
 | `PortcullisHostRebootSoon` | An automatic reboot is less than 24 h away | 0m | critical | Expect downtime. Mode `B` stops automatic reboots |
 | `PortcullisHostRebootPostponed` | A due reboot was postponed (label `reason`) | 0m | critical | Read the reason in [`./portcullis host status`](cli.md#host-status) or the Hub, and fix it |
-| `PortcullisHostRebootHold` | A server came back unhealthy after a reboot; reboots are stopped | 0m | critical | Fix the cause, then run [`./portcullis host clear-hold`](cli.md#host-clear-hold) on it (the link covers other Kubernetes nodes) |
+| `PortcullisHostRebootHold` | A server came back unhealthy after a reboot; reboots are stopped | 0m | critical | Fix the cause, then run [`./portcullis host clear-hold`](cli.md#host-clear-hold) on it; on another Kubernetes node: `sudo /usr/local/lib/portcullis/hostcare clear-hold --actor <you>` |
 | `PortcullisHostBootSpaceLow` | `/boot` has less than 20 % or 100 MiB free | 15m | critical | Free space in `/boot` |
 | `PortcullisHostOSPastEndOfLife` | The distribution release is past its end of life | 1h | critical | Upgrade the distribution (host care does not) |
 | `PortcullisHostRebootOverdue` | Mode `B`, and a reboot has been pending longer than the grace period | 1h | warning | Ask for a reboot: [`./portcullis host reboot`](cli.md#host-reboot) |

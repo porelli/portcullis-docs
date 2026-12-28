@@ -2463,8 +2463,8 @@ care on. It can turn it off on Kubernetes nodes only.
 - It opens no network connection itself. The package manager it runs downloads
   packages.
 - The units add no systemd sandboxing. Treat the program as root.
-- Root never runs your checkout. `./portcullis` and the container engine are run
-  as the operator.
+- `hostcare` never runs your checkout as root. It runs `./portcullis` and the
+  container engine as the operator.
 - On a single server, primary or worker, `./portcullis host enable` builds the
   program from the checkout and installs a root-owned copy. So the checkout must
   be trustworthy when you run `enable` (and `disable`, which rebuilds a missing
@@ -2502,7 +2502,7 @@ their choosing. They write a few small files, and `hostcare` reads them.
 | `<in>/off-seen` (Kubernetes) | `nodeagent` | `nodeagent` | root, `0600` | — | An off order's id |
 | `<out>/status.json` | `hostcare` | Hub, agent, `nodeagent`, CLI | root, `0644` | 64 KiB | Strict |
 | `monitoring/textfile/host.prom` (primary) | `hostcare` | textfile exporter, Hub | root, `0644` | — | Metrics text |
-| `/etc/portcullis-hostcare/config.json` | The installer | `hostcare` | root, `0644` | 8 KiB | Strict |
+| `/etc/portcullis-hostcare/config.json` | The installer | `hostcare`, `nodeagent` | root, `0644` | 8 KiB | Strict |
 | `/var/lib/portcullis-hostcare/state.json` | `hostcare` | `hostcare` | root, `0600` | 1 MiB | Internal |
 | `/var/lib/portcullis-hostcare/prior.json` | `hostcare enable` | `hostcare disable` | root, `0600` | 64 KiB per saved file | Strict |
 | `/run/portcullis-hostcare.lock` | `hostcare` | — | root, `0600` | — | Lock |
@@ -2515,8 +2515,9 @@ The rules, from [contract §21.1](../guides/integration-contracts.md#211-host-fi
   valid. Unknown, duplicate or missing keys are refused.
 - A refused file counts as missing. Bad settings leave the last good ones in
   place. With no valid settings at all, host care only reports.
-- A missing, invalid or old (over 10 minutes) `running-ops.json` counts as "an
-  operation is running", so reboots wait.
+- A `running-ops.json` that is missing, invalid, older than 10 minutes or more
+  than 5 minutes ahead of the server's clock counts as "an operation is
+  running", so reboots wait.
 - `hostcare` writes through a temporary file and a rename, and follows no
   symlink anywhere in the path.
 - `status.json` is world-readable. It holds no environment, tokens or package
@@ -2533,7 +2534,7 @@ list is only what host care's own interface gives it:
 | Through host care it can | Within these bounds |
 |--------------------------|---------------------|
 | Change the settings | Mode `A`, `B` or `C`; a 60 to 360 minute window; 1 to 90 days of grace; security or all updates. So it can postpone automatic reboots indefinitely |
-| Ask for a reboot, at once or in the next window | At most one per 24 h per server. The hold, the running-operations check and the backup still apply. The Hub's fresh sign-in is checked by the Hub, so it does not protect against the Hub itself |
+| Ask for a reboot, at once or in the next window | It needs no 24 h announcement and also installs held runtime upgrades, so it can trigger an unannounced engine upgrade and reboot, with sign-in down on a server that holds the core. At most one per 24 h per server. The hold, the running-operations check, the backup and the other [reboot steps](cli.md#when-it-reboots) still apply. The Hub's fresh sign-in is checked by the Hub, so it does not protect against the Hub itself |
 | Report running operations | False entries postpone reboots. An empty list hides an operation the Hub runs (a running `./portcullis` command still blocks) |
 | Turn a Kubernetes node's host care off | Never on |
 
