@@ -1792,7 +1792,7 @@ files, state, program and units.
     of yours to one of the files in the table above before you turn it off.
 
 If the record of the old configuration is damaged, `disable` stops and says what
-to fix. By then the units are already disabled and the Hub restarted; nothing is
+to fix. By then the units are disabled (and a Hub, if any, restarted); nothing is
 restored or removed. If the record is gone, it removes host care, warns that the package
 manager's configuration was not restored, and exits 1. After another failure,
 run it again: it continues with what is left.
