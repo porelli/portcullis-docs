@@ -8074,13 +8074,20 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /v1/hostcare` | — | `{"v": 1, "enabled": bool, "settings": <§21.3>\|null, "nodes_off": [ids], "nodes": [{"node", "reported_at", "status": <raw status>}]}` |
-| `PUT /v1/hostcare` | `{"enabled", "settings", "nodes_off"}` (all three) | `204`; persisted in `nodeadm-state` key `hostcare` |
+| `GET /v1/hostcare` | — | `{"v": 1, "settings": <§21.3>\|null, "nodes": [{"node", "enabled", "reported_at": …\|null, "status": <raw status>\|null, "last_off": {"actor", "at"}\|null}], "windows": [{"node", "on_at", "off_at": …\|null, "why": "window"\|"request"}]}`; `nodes` has every cluster node, by name |
+| `PUT /v1/hostcare` | `{"settings": <§21.3>}` | `204`; persisted in `nodeadm-state` key `hostcare` |
+| `POST /v1/hostcare/off` | `{"node": "<node>"\|"*", "actor"}` | `204`; `404` `unknown_node` |
 | `POST /v1/hostcare/requests` | `{"node", "request": <§21.4>}` | `204`; `404` `unknown_node` |
-| `PUT /v1/hostcare/running-ops` | §21.5 doc | `204` (memory only: after a nodeadm restart nodes read `null`, which counts as running) |
+| `PUT /v1/hostcare/running-ops` | §21.5 doc | `204` (memory only: after a nodeadm restart nodeadm has no copy, which makes every node `busy`) |
 
-- **Invalid documents.** A §21 document in these bodies (settings, request, running ops) is decoded with §21.1's rules, the clock checks at nodeadm's clock; an invalid one answers `400` `{"error", "kind": "<reader id>"}` and changes nothing.
-- **Nodes turned off.** When `PUT /v1/hostcare` turns the cluster off, or puts a node in `nodes_off`, nodeadm drops that node's last report (and its `:9105` metrics, §21.10). The Hub then shows the node `off` (§21.16).
+- **Invalid documents.** A §21 document in these bodies (settings, request, running ops) is decoded with §21.1's rules, the clock checks at nodeadm's clock; an invalid one answers `400` `{"error", "kind": "<reader id>"}` and changes nothing. The bodies themselves are decoded the same strict way: an unknown key (an `enabled` or `on`, for one) is `400` `unknown_key`.
+- **Settings only.** `PUT /v1/hostcare` stores the cluster's settings. It never turns host care on or off: nothing in nodeadm turns a node on. A node is turned on on the node itself (§20.3), and `enabled` is nodeadm's view of it: `true` while nodeadm holds a report from the node (`POST /node/v1/hostcare/status`). Reports are memory only, so after a nodeadm restart a node reads `enabled` `false` until its next report.
+- **Off.** `POST /v1/hostcare/off` is the only switch, and it only turns off; `"*"` is every cluster node. For each node it:
+    - makes a one-shot off order `{"id": <16 random lowercase hex>, "actor", "at": <now>}`, replacing an earlier one, returned in the node's `GET /node/v1/hostcare` for 7 days after `at`;
+    - records the node's last off `{"actor", "at"}` (the Hub shows "turned off by <actor> at <time>");
+    - drops the node's last report (and its `:9105` metrics, §21.10) and any reboot request it holds for the node.
+    - `actor` follows §21.3's rule. Off orders, last offs and the window log are persisted in `nodeadm-state` key `hostcare`. nodeagent's side: §20.3.
+- **The window log** (`windows`): one entry per maintenance window host care opened (`POST /node/v1/hostcare/maintenance`, below), oldest first, the last 100 kept. `off_at` is `null` while the window is open, and set when it ends (host care's off, or nodeadm ending it on its own at `maintMax`). `why` is `window` when it was opened inside the host-care window, `request` when it was opened outside it for a pending reboot request.
 
 **The snapshot** (`GET /v1/cluster`; the Hub's `nodeadm.Snapshot`, the same JSON; the N−1 input, §20.7; `cpu_m` in millicores, bytes as integers, times RFC 3339 UTC):
 
@@ -8135,19 +8142,26 @@ A malformed body is `400` and a wrong or missing client certificate `403`, both 
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /node/v1/hostcare` | — | `{"v": 1, "enabled": bool, "settings": …\|null, "request": …\|null, "running_ops": …\|null, "op_lock": bool, "node_ready": bool, "hostcare_sha256": {"amd64", "arm64"}}`; `op_lock` is true while nodeadm's operation lock or the DB-upgrade hold is held, a removal is under way, or another node holds a maintenance window; `running_ops` is `null` while nodeadm's copy is missing (after a nodeadm restart) or its `written_at` is older than 10 min or more than 5 min ahead of nodeadm's clock |
-| `POST /node/v1/hostcare/status` | §21.6 doc (≤ 64 KiB, its `server` = the signing node, else `403`) | `204` (memory only, newest per node); `400` `{"error", "kind": "<reader id>"}` for an invalid document (§21.1) |
-| `POST /node/v1/hostcare/maintenance` | `{"on": bool}` | on: `200` `{"until", "solo"}`, or `409` with `kind` `hostcare_off`, `op_running`, `admin_window`, `another_window`, `db_upgrade`, `being_removed`, `last_server`, `quorum_lost`, `confirm_needed`; off: `204` |
+| `GET /node/v1/hostcare` | — | `{"v": 1, "enabled": bool, "settings": …\|null, "request": …\|null, "off": {"id", "actor", "at"}\|null, "busy": bool, "node_ready": bool, "hostcare_sha256": {"amd64", "arm64"}}` (below) |
+| `POST /node/v1/hostcare/status` | §21.6 doc (≤ 64 KiB, its `server` = the signing node, else `403`) | `204` (memory only, newest per node); `400` `{"error", "kind": "<reader id>"}` for an invalid document (§21.1); `409` `hostcare_off` while the node's off order is unread (below) |
+| `POST /node/v1/hostcare/maintenance` | `{"on": bool}` | on: `200` `{"until", "solo"}`, or `409` with `kind` `hostcare_off`, `outside_window`, `rate_limited`, `op_running`, `admin_window`, `another_window`, `db_upgrade`, `being_removed`, `last_server`, `quorum_lost`, `confirm_needed`; off: `204` |
 | `GET /node/hostcare-{arch}` | — | the hostcare binary (`amd64`, `arm64`) |
 
+- **The node's answer** carries only the node's own data and one cluster-wide flag: no running-ops document, no instance id, no op key, nothing of another node.
+    - `enabled` is this node's (above, internal routes); `settings` the cluster's; `request` the reboot request nodeadm holds for this node; `off` this node's off order while it is less than 7 days old.
+    - `busy` is `true` while the Hub's running-ops copy is missing, its `written_at` is older than 10 min or more than 5 min ahead of nodeadm's clock, or it is not empty; or nodeadm's operation lock or the DB-upgrade hold is held, a removal is under way, or another node holds a maintenance window. Otherwise `false`.
+- **Reading an off order.** An answer that carries an off order marks it read. Until then, while the order is still returned (7 days), a status post from that node is refused (`409` `{"error", "kind": "hostcare_off"}`, nothing stored), so a report sent before the node acted on the order can't bring it back. After that, a report means host care was turned on again on the node, and is stored.
 - **Who opened a window.** nodeadm records the route that opened each maintenance window: `admin` (the existing `POST /v1/nodes/{id}/maintenance`) or `hostcare` (this route).
-- **Maintenance on** runs the existing `maintenanceOn` with `confirm: false`. Before that, the new route refuses, in this order, with:
-    1. `hostcare_off` while host care is off for the node;
-    2. `op_running` while the Hub's running-ops document is missing, stale or not empty;
-    3. `admin_window` while an admin window is open on this node;
-    4. `another_window` while any other node holds a window;
-    5. then the existing `maintenanceOn` kinds (`db_upgrade`, `being_removed`, `last_server`, `quorum_lost`, `confirm_needed`).
-- **Maintenance off** ends only a window that host care opened. On an admin window it answers `204` and changes nothing.
+- **Maintenance on** runs the existing `maintenanceOn` with `confirm: false`. While this node already holds a window host care opened, it answers `200` with that window and checks nothing else. Otherwise the route refuses, in this order, with:
+    1. `hostcare_off` while host care is off for the node (`enabled` false);
+    2. `outside_window` unless now is inside the cluster settings' window (§21.3, §21.11) in the node's time zone (the `tz` of its last report), or a reboot request nodeadm relayed for this node is pending; without settings it is always outside. A request is pending while it is still valid (§21.4: a `reboot_now` 6 h after its `at`, a `reboot_window` until the end of the first window that starts after its `at`) and the node's last report doesn't give it as `done`, `refused` or `expired`;
+    3. `rate_limited` while the window log has an entry for this node opened in the last 24 h (one host-care window per node per 24 h);
+    4. `op_running` while the Hub's running-ops document is missing, stale or not empty;
+    5. `admin_window` while an admin window is open on this node;
+    6. `another_window` while any other node holds a window;
+    7. then the existing `maintenanceOn` kinds (`db_upgrade`, `being_removed`, `last_server`, `quorum_lost`, `confirm_needed`).
+- **A granted window** is added to the window log (internal routes, above), `why` `window` inside the host-care window and `request` outside it.
+- **Maintenance off** ends only a window that host care opened, and sets its log entry's `off_at`. On an admin window it answers `204` and changes nothing.
 - **One node at a time** is a rule of this route only: nodeadm's other maintenance route doesn't have it.
 - **Single-node cluster** (`solo`): no drain and no quorum check, under the operation lock, with `maintMax`. It behaves like a single server, with sign-in down during the reboot.
 
@@ -8186,6 +8200,14 @@ Any other fault (another prefix, bad base64url, not a JSON object, a wrong type,
 The code is a secret: shown once in a `no-store` answer, never in an op record, the audit, a log line or an MCP transcript; `JoinCodeV2.String` redacts it. **The code is never on a command line** (ruling C6; it supersedes the spec's `sh -s -- <code>` form). The one-liner is **`curl -fsSL https://<d>/node/join.sh | sudo sh`**: `join.sh` reads the code from `/dev/tty` with echo off, or from a file given as `--code-file <path>` (refused unless it is a regular file of mode 0600 owned by root), then checks its own sha256 against the code's `script_sha256`, downloads `nodeagent-<arch>`, checks it against `agent_sha256`, and runs `nodeagent join` with the code on **stdin**. Those sha256 checks catch corruption only (whoever serves the script controls them); the trust root is TLS to `<d>` and the nodeagent's check of the enrol answer's CA against `ca_sha256` (§20.4).
 
 **NEW (host care)** (§21): join code v2 gains `"hostcare_sha256": {"amd64": "<hex>", "arm64": "<hex>"}`. `join.sh` downloads `/node/hostcare-<arch>`, checks it and installs it as `/usr/local/lib/portcullis/hostcare` (`0755` `0:0`). nodeagent's `POST /v1/agent/upgrade` body gains `hostcare_amd64` and `hostcare_arm64` (sha256), and the upgrade replaces the hostcare binary the same way it replaces its own (the full body: §20.4).
+
+Installing the binary doesn't turn host care on. **Host care is turned on only on the node itself:**
+
+- **At join:** the join command's host-care option, `curl -fsSL https://<d>/node/join.sh | sudo sh -s -- --hostcare` (the Hub's join dialog offers it). After `nodeagent join`, `join.sh` runs `nodeagent hostcare enable`.
+- **On a joined node:** `sudo nodeagent hostcare enable`, run on that node.
+- **`nodeagent hostcare enable`** makes the node's host-care directory (§21.1), writes `config.json` (§21.2, `holds_core` `false`) unless one is there, and runs `hostcare enable`. From then on nodeagent writes the input files, runs `hostcare` and posts its status (§21.5, §21.12). On the install host `./portcullis host enable` writes the `config.json` first (§21.15).
+
+**Off orders.** nodeagent reads its `off` order in every `GET /node/v1/hostcare` answer (§20.2). On an order id it hasn't seen, before anything else in that round and without posting a status in it, it runs `hostcare disable` when host care is on on the node (which removes the host-care directory, §21.14), and records the id. It keeps the last 32 ids, so an old order never undoes a later local enable. Nothing else turns a node off, and `enabled` in the answer never turns it on or off. While host care is off on the node, nodeagent creates and writes nothing for it.
 
 ### 20.4 The nodeagent API
 
@@ -8389,7 +8411,7 @@ Opt-in, per server. Spec `portcullis` `docs/superpowers/specs/2026-12-27-host-ca
 |---|---|---|---|---|
 | `primary` (a single server, or a primary with workers) | `./portcullis host enable` | `portcullis-host.timer` → `portcullis-host.service` (`ExecStart=/usr/local/lib/portcullis/hostcare run`: the root-owned copy, never the operator's checkout) | `<root>/hostcare-data/hub/` (the Hub) | `<root>/hostcare-data/host/status.json`, `<root>/monitoring/textfile/host.prom` |
 | `worker` | `./portcullis host enable` on the worker | the same units | `<root>/worker-data/hostcare/` (the worker agent, from the Hub, §17.4) | `<root>/worker-data/hostcare/status.json` (the agent reads it, §17.4) |
-| `kubernetes` | `nodeadm/join.sh`, nodeagent's upgrade, `kube_first_nodeagent` on the install host | `nodeagent` (hourly, and on a request) | `/var/lib/portcullis/nodeagent/hostcare/` (nodeagent, from nodeadm, §20.2) | the same directory (nodeagent posts it to nodeadm) |
+| `kubernetes` | `nodeadm/join.sh`, nodeagent's upgrade, `kube_first_nodeagent` on the install host (the binary); turned on on the node itself (§20.3) | `nodeagent` (hourly, and on a request) | `/var/lib/portcullis/nodeagent/hostcare/` (nodeagent, from nodeadm, §20.2) | the same directory (nodeagent posts it to nodeadm) |
 
 `<root>` is `PORTCULLIS_ROOT` of the server's checkout.
 
@@ -8412,11 +8434,13 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 | `<out>/status.json` (§21.6) | `0:0` `0644` | `hostcare` | Hub, agent, nodeagent, `./portcullis` |
 | `<root>/monitoring/textfile/host.prom` (§21.10, primary only) | `0:0` `0644` | `hostcare` | the textfile exporter, the Hub |
 
-`<in>` and `<out>`:
+`<in>` and `<out>`. **Off means off:** while host care is off on a server, nothing host-care related is created or written there, and these directories exist only between `enable` and `disable`.
 
-- **primary:** `<in>` = `<root>/hostcare-data/hub` (dir owned by the Hub's host uid and gid, `0750`; made by `stack_prepare` with `ct_own 10001:10001`, also while host care is off). `<out>` = `<root>/hostcare-data/host` (`0755`; made operator-owned by `stack_prepare` only when it is missing, so `stack_prepare` never undoes `enable`'s chown; chowned `0:0` by `enable`, back to the operator by `disable`).
-- **worker:** `<in>` = `<out>` = `<root>/worker-data/hostcare` (`0750`, `10008:10001`; made by `./portcullis host enable` on the worker, removed by `disable`).
-- **kubernetes:** `<in>` = `<out>` = `/var/lib/portcullis/nodeagent/hostcare` (`0:0` `0700`; made by nodeagent when the cluster setting turns host care on for the node, emptied by `hostcare disable`).
+- **primary:** `<in>` = `<root>/hostcare-data/hub` (owned by the Hub's host uid and gid, `ct_own 10001:10001`, `0750`) and `<out>` = `<root>/hostcare-data/host` (`0:0` `0755`), both made by `./portcullis host enable`; `disable` removes the whole `<root>/hostcare-data/` tree (§21.14). `stack_prepare` never creates `hostcare-data/` or anything in it.
+    - The Hub's read-write bind of `hostcare-data/hub` exists only while host care is on: a compose overlay that `runtime_export` adds only while `<root>/hostcare-data/hub` is a directory (not a symlink), never a bind Docker could create on its own. `enable` and `disable` recreate the Hub.
+    - The Hub writes `running-ops.json` only while that directory is mounted, and never creates the directory.
+- **worker:** `<in>` = `<out>` = `<root>/worker-data/hostcare` (`0750`, `10008:10001`; made by `./portcullis host enable` on the worker, removed by `disable`). The agent never creates it.
+- **kubernetes:** `<in>` = `<out>` = `/var/lib/portcullis/nodeagent/hostcare` (`0:0` `0700`; made by `nodeagent hostcare enable`, §20.3, removed by `hostcare disable`). nodeagent creates it only while the node is on.
 
 **Reading an input file.** `hostcare` opens it relative to the `<in>` directory descriptor with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`. Then `fstat`. It accepts the file only when:
 
@@ -8531,7 +8555,9 @@ Cap: 1 KiB. The file holds one request, and a new one replaces it. `hostcare` ac
 - **`reboot_now`** stays valid for 6 h after `at`.
 - **`reboot_window`** stays valid until the end of the first window that starts after `at`.
 
-A requested reboot needs no 24 h announcement. Every other safety step still applies: §21.12 steps 2–6 and 8, and the hold. Until it runs, expires or is refused, the status's `reboot.request` says which. A request also performs held runtime-package upgrades (§21.12). In mode B, a request is the only way to reboot.
+A requested reboot needs no 24 h announcement. Every other safety step still applies: §21.12 steps 2–6 and 8 (a CLI request skips step 2, below), and the hold. Until it runs, expires or is refused, the status's `reboot.request` says which. A request also performs held runtime-package upgrades (§21.12). In mode B, a request is the only way to reboot.
+
+**The 24 h limit** (§21.12 step 2) applies to a request file exactly as to an automatic reboot: every request written by the Hub, the agent or nodeagent. A request it postpones stays `accepted` until it runs or expires; its `text` says it waits for the 24 h reboot limit, and until when. A CLI request (`hostcare request`, from `./portcullis host reboot`, §21.14) is never limited, but its reboot counts: a later automatic or requested reboot waits 24 h after it.
 
 ### 21.5 Running operations (writer → hostcare)
 
@@ -8546,16 +8572,17 @@ A requested reboot needs no 24 h announcement. Every other safety step still app
 | `ops` | 0–256 entries |
 | `op_id` | 16 lowercase hex |
 | `op` | `^[a-z][a-z0-9_]{0,31}$` |
-| `key` | readers check only: 1–128 bytes, printable ASCII without spaces. The Hub writes its op keys (its writer-side rule `validOpKey`: an instance id, `_server.<id>`, `_folder.<id>`, `_doctor`, `_mail`, `_updates`, `_usage`, a domain key), and nodeagent `_nodeadm` (below) |
+| `key` | readers check only: 1–128 bytes, printable ASCII without spaces. The Hub writes its op keys (its writer-side rule `validOpKey`: an instance id, `_server.<id>`, `_folder.<id>`, `_doctor`, `_mail`, `_updates`, `_usage`, a domain key), and nodeagent only `_nodeadm` (below) |
 | `started_at` | RFC 3339 UTC |
 
 Cap: 64 KiB. Reader ids: `bad_time`, `stale` and `future` (`written_at`, §21.1), `too_many_ops` (more than 256), `bad_op_id`, `bad_op`, `bad_key`.
 
 **Which ops each writer lists:**
 
-- **The Hub** writes every op record with `Running == true`, every 60 s and on every change, to `hostcare-data/hub/running-ops.json`. It writes at most 255 ops: when more run, it writes 255 of them (the file is not empty, so it reads as running either way). That leaves room for nodeagent's `nodeadm_lock` op within the 256.
+- **The Hub** writes every op record with `Running == true`, every 60 s and on every change, to `hostcare-data/hub/running-ops.json`, only while that directory is mounted (host care on, §21.1); it never creates the directory. It writes at most 256 ops: when more run, it writes 256 of them (the file is not empty, so it reads as running either way).
 - **The Hub → a worker's agent** (§17.4): the running ops of that worker's instances, plus its `_server.<id>` op.
-- **The Hub → nodeadm** (§20.2): every running op.
+- **The Hub → nodeadm** (§20.2): every running op. nodeadm keeps them to itself: a node sees only `busy`.
+- **nodeagent** writes its node's file from `busy` in each `GET /node/v1/hostcare` answer (§20.2): `busy` `false` → `{"v": 1, "written_at": <now>, "ops": []}`; `busy` `true` → one op, `{"op_id": "0000000000000000", "op": "cluster_busy", "key": "_nodeadm", "started_at": <now>}`, which `hostcare` reports as `nodeadm_busy`. When nodeadm can't be reached, it leaves the file unchanged, so it goes stale (running).
 
 **Running** means any of:
 
@@ -8563,8 +8590,7 @@ Cap: 64 KiB. Reader ids: `bad_time`, `stale` and `future` (`written_at`, §21.1)
 - the file is missing, unreadable or invalid;
 - `written_at` is older than 10 min or more than 5 min ahead of the host clock (`stale` / `future`, §21.1);
 - the operator's CLI lock (`config.lock_file`) is held (`flock(LOCK_EX|LOCK_NB)` fails);
-- on kubernetes, nodeadm's `op_lock` (§20.2). nodeagent writes it into the running-ops file as one extra op, `{"op_id": "0000000000000000", "op": "nodeadm_lock", "key": "_nodeadm", "started_at": <now>}`, and `hostcare` reports that op as `nodeadm_busy`.
-- on kubernetes, a `null` `running_ops` in nodeadm's answer: nodeagent then leaves the file unchanged, so it goes stale.
+- on kubernetes, nodeadm's `busy` (nodeagent's `cluster_busy` op, above).
 
 While running, every reboot and runtime-package install is postponed (§21.12).
 
@@ -8674,6 +8700,8 @@ A fault fails as `bad_<leaf key>` (§21.1), except in `settings.effective` (§21
 
 Cap: 1 KiB. It is written by nodeagent only, `0:0` `0600`, so `writer_uid` 0.
 
+nodeadm grants a node a window only inside the cluster settings' window in the node's time zone, or while a reboot request it relayed for the node is pending, and at most once per 24 h per node (§20.2). A refusal (`outside_window`, `rate_limited`, and the others) is written as `refused` with nodeadm's text in `why`.
+
 ### 21.8 `state.json` (hostcare's own)
 
 The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exceed 1 MiB: groups past the cap are dropped oldest first. It holds:
@@ -8686,7 +8714,7 @@ The format is internal to `hostcare` (`hostcare/src/state.rs`). It must not exce
 - the last 32 request ids;
 - the reboot marker `{boot_id_before, at, kind, containers}`, where `containers` is the list of `{id, name}` recorded at §21.12 step 6 (at most 512; empty on kubernetes);
 - the hold;
-- the time of the last automatic reboot (at most one automatic reboot per 24 h, §21.12).
+- the time of the last reboot `hostcare` started, of every kind, CLI requests included (the 24 h limit, §21.12 step 2).
 
 ### 21.9 `prior.json` (enable → disable)
 
@@ -8791,7 +8819,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 **When due**, inside the window, in order. Any failed step postpones (reason in brackets) and nothing later runs:
 
 1. **The hold.** If `hold` is set: no automatic reboot (requests too), postponed with reason `hold` and `text` "a boot-loop hold is set: sudo ./portcullis host clear-hold".
-2. **The rate limit.** At most one automatic reboot per 24 h (`rate_limited`). This is a second guard against a boot loop.
+2. **The rate limit.** At most one reboot per 24 h (`rate_limited`), counted from the last reboot `hostcare` started of any kind. It applies to automatic reboots and to every request file (§21.4: from the Hub, the agent or nodeagent); a postponed request stays `accepted` until it runs or expires. A CLI request (`hostcare request`) skips this step, but its reboot counts. This is a second guard against a boot loop.
 3. **No operation running** (§21.5): `operation_running` / `ops_file_stale` / `cli_lock_held` / `nodeadm_busy`.
     - On a primary or worker, `hostcare` takes the CLI lock itself (`flock(LOCK_EX)` on `lock_file`, opened `O_NOFOLLOW`) and holds it until the reboot. No `./portcullis` command can start in between.
     - A missing lock file is created with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode `0644`, and `hostcare` then `fchown`s it to the operator. It changes the owner only of a file it created itself.
@@ -8857,10 +8885,10 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 | `version` | prints `hostcare <semver>` | 0 |
 | `check-host` | detects the distribution and prints `supported <family> <id> <version_id>` or `unsupported <reason>`; changes nothing; needs no config | 0 supported, 3 unsupported |
 | `enable [--settings-stdin]` | check-host; `prior.json` (§21.9); installs the missing tooling; writes its drop-ins; holds the runtime packages from the automatic tool; enables the distro units; with `--settings-stdin`, stores the settings doc on stdin as source `cli`; one `run` | 0, 1 failed (everything it changed so far restored), 3, 4, 5 |
-| `disable` | restores `prior.json` exactly; removes the packages it installed, its state dir, `status.json`, `host.prom` and the input files it may delete (`settings.json`, `request.json`; not the Hub's `running-ops.json`) | 0, 1 (nothing changed), 4, 5 |
+| `disable` | restores `prior.json` exactly; removes the packages it installed, its state dir, `host.prom`, and `<in>` and `<out>` with everything in them (`status.json`, `settings.json`, `request.json`, `running-ops.json`, `maintenance.json`), and on a primary their parent `<root>/hostcare-data/` too (§21.1), each through a directory descriptor (no symlink followed) | 0, 1 (nothing changed), 4, 5 |
 | `run` | one run (§21.12) | 0 the run finished (findings are in the status, not the exit code), 1 a step failed (status says which), 4, 5, 6 |
 | `post-boot [--health ok\|unhealthy]` | §21.13 | 0, 1, 4, 5, 6 |
-| `request --kind reboot_now\|reboot_window --actor <a>` | a CLI request, stored in state like a §21.4 file | 0, 2, 4, 5 |
+| `request --kind reboot_now\|reboot_window --actor <a>` | a CLI request, stored in state like a §21.4 file; never held back by the 24 h limit, but its reboot counts toward it (§21.4) | 0, 2, 4, 5 |
 | `clear-hold --actor <a>` | clears the hold, recorded in the status's `reboot.last.detail` | 0, 4, 5 |
 | `status [--json]` | prints the status file (`--json`: the bytes) | 0, 1 none yet |
 
@@ -8877,7 +8905,7 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 ### 21.15 The server CLI (`./portcullis host …`)
 
 ```
-./portcullis host enable [--mode A|B|C] [--window SPEC] [--grace DAYS] [--all-updates | --security-only] [--node ID]
+./portcullis host enable [--mode A|B|C] [--window SPEC] [--grace DAYS] [--all-updates | --security-only]
 ./portcullis host disable [--node ID]
 ./portcullis host status [--json]
 ./portcullis host run
@@ -8889,22 +8917,24 @@ The decision is a pure function `decide(state, settings, facts, now) → Plan`, 
 
 - **Root.** The command runs as the operator. Root steps go through `sudo` when not root (the `kube_check_timer_install` pattern). When `sudo` fails, it prints the exact root commands and exits 1. Run as root, it does them directly.
 - **Argument errors** exit 2. `--help` works without `.env` and without an engine.
-- **`--node ID`** (kubernetes install host only) turns one node's host care on or off. Without it, `enable` / `disable` on the install host turn the cluster setting on or off through the Hub (`hub hostcare cluster on|off`, §21.16) and set up the install host's own `config.json`.
+- **`enable`** turns host care on for this host only, always on the host itself: on a primary or worker it makes `<in>` / `<out>` (§21.1), runs `hostcare enable` and, on a primary, recreates the Hub with its overlay. On the kubernetes install host it writes the install host's `config.json` (`holds_core` `true`) and runs `sudo nodeagent hostcare enable` (§20.3); the settings options go to the cluster through the Hub (`hub hostcare settings`). Another node is turned on on that node (§20.3). `enable --node ID` is refused (exit 2): "host care is turned on on the node itself: sudo nodeagent hostcare enable there, or the join command's host-care option".
+- **`disable`** on a primary or worker runs `hostcare disable` (which removes the host-care directories, §21.14) and, on a primary, then recreates the Hub without the overlay. On the kubernetes install host it turns host care off through the Hub's off: `--node ID` for that node (`hub hostcare node <id> off`), every node without it (`hub hostcare cluster off`).
 - **Workers.** `worker_role_guard` allows `host` on a worker.
-- **`status`** prints the Host block (`./portcullis status` shows the same block). `--json` prints `{"enabled": bool, "status": <status doc>|null, "stale": bool, "problems": [...]}`. On kubernetes, `--json` prints `{"enabled": bool, "nodes": [{"node", "enabled", "status"}]}` from the Hub.
+- **`status`** prints the Host block (`./portcullis status` shows the same block). `--json` prints `{"enabled": bool, "status": <status doc>|null, "stale": bool, "problems": [...]}`. On kubernetes, `--json` prints `{"nodes": [{"node", "enabled", "status", "last_off"}]}` from the Hub.
+- **`reboot`** is a CLI request (`hostcare request`): never held back by the 24 h limit, though its reboot counts toward it (§21.4).
 
 ### 21.16 Hub API (admins, the Hub listener)
 
 | Route | Body | Answer | Audit |
 |---|---|---|---|
-| `GET /api/servers/{id}/hostcare` | — | `{"server", "state": "off"\|"on"\|"stale"\|"unreadable", "status": <status>\|null, "read_at", "pending_settings": <settings>\|null, "pending_request": <request>\|null, "fresh_auth": {…}}`; `{id}` = `primary`, a worker id or a node name | — |
+| `GET /api/servers/{id}/hostcare` | — | `{"server", "state": "off"\|"on"\|"stale"\|"unreadable", "status": <status>\|null, "read_at", "pending_settings": <settings>\|null, "pending_request": <request>\|null, "last_off": {"actor", "at"}\|null, "windows": [{"on_at", "off_at", "why"}], "fresh_auth": {…}}`; `{id}` = `primary`, a worker id or a node name; `last_off` and `windows` (the node's entries of nodeadm's window log, §20.2) are kubernetes only, else `null` and `[]` | — |
 | `PUT /api/servers/{id}/hostcare/settings` | `{"mode", "window": {"days", "start", "minutes"}, "grace_days", "updates"}` (strict) | `200` `{"seq"}`; `409` "host care is off on <server>: enable it on the host with ./portcullis host enable" | `host.settings` (detail: the changed fields) |
 | `POST /api/servers/{id}/hostcare/reboot` | `{"when": "now"\|"window", "code", "code_verifier", "nonce"}` (fresh sign-in, action `host.reboot_request`) | `202` `{"request_id"}`; `409` while off; `403` without a fresh sign-in | `host.reboot_request` (detail `when=<w> id=<id>`) |
-| `PUT /api/servers/{id}/hostcare/node` | `{"enabled": bool}` (kubernetes nodes only) | `204` | `host.node_enabled` |
+| `PUT /api/servers/{id}/hostcare/node` | `{"enabled": false}` (kubernetes nodes only) | `204` (nodeadm `POST /v1/hostcare/off`, §20.2); `{"enabled": true}` → `400` "host care is turned on on the node itself: ./portcullis host enable there, or the join command's host-care option" | `host.node_disabled` |
 
-- **Kubernetes:** the settings are cluster-wide, one document in nodeadm, and nodes reboot one at a time anyway. `PUT …/settings` on any node's id writes the cluster's settings and is audited with `server=cluster`. Only on / off is per node (`…/node`).
-- `state` `stale` means `written_at` is more than 2 h old. `unreadable` means any read or decode failure. `off` means no status file, or kubernetes with the cluster or the node off.
-- **Hub control socket** (`hub hostcare …`, for the CLI): `cluster on|off`, `node <id> on|off`, `settings` (a settings doc on stdin, source `cli`), `status [--json]`. Audited as the same actions, with `actor` `cli:<user>`.
+- **Kubernetes:** the settings are cluster-wide, one document in nodeadm, and nodes reboot one at a time anyway. `PUT …/settings` on any node's id writes the cluster's settings and is audited with `server=cluster`. The Hub can only turn a node off (`…/node`); a node is turned on only on the node itself (§20.3). The node's page shows "turned off by <actor> at <time>" from `last_off`, and the maintenance windows host care opened from `windows`.
+- `state` `stale` means `written_at` is more than 2 h old. `unreadable` means any read or decode failure. `off` means no status file, or on kubernetes a node nodeadm holds no report from (`enabled` false).
+- **Hub control socket** (`hub hostcare …`, for the CLI): `cluster off` (every node, `"*"`), `node <id> off`, `settings` (a settings doc on stdin, source `cli`), `status [--json]`. There is no `on`. Audited as the same actions (`cluster off` and `node <id> off` as `host.node_disabled`, detail `node=<id>` or `node=*`), with `actor` `cli:<user>`.
 
 ### 21.17 Amendments to other sections
 
@@ -8912,6 +8942,6 @@ Each is written in full in its own section, marked **NEW (host care)**:
 
 - **§17.4:** the agent's `/v1/hostcare/…` routes and the Hub's pushes.
 - **§17.7:** `./portcullis host …` on a worker, `worker-data/hostcare/`.
-- **§20.2:** nodeadm's internal `/v1/hostcare…` routes, the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's five new paths.
-- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and nodeagent's upgrade.
+- **§20.2:** nodeadm's internal `/v1/hostcare…` routes (settings, off, requests, running ops), the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's five new paths.
+- **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s install and its `--hostcare` option, `nodeagent hostcare enable`, off orders, and nodeagent's upgrade.
 - **§20.4:** the two hostcare sums in `POST /v1/agent/upgrade`.
