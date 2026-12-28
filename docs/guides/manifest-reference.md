@@ -123,7 +123,7 @@ shows about a template beyond its name, icon, description and tags
 | Field | Type | Description |
 |-------|------|-------------|
 | `long_description` | Markdown string, ≤ 16 KiB | What the app is, what it is good for and what Portcullis wires (sign-in, groups, AI, VPN, mail), in 2–5 short paragraphs. Write it as a literal block (`|`). The [auth.notes](#authnotes) rules apply: no raw HTML or images, only `http`, `https` and `mailto` links, nesting ≤ 16, no hidden characters. Never a copy of `auth.notes`: the detail drawer shows both. Errors read `long_description: …` |
-| `logo` | file name `^[a-z0-9][a-z0-9_-]{0,62}\.svg$` | An SVG in the template folder itself (no directory part, no symlink), UTF-8, at most 64 KiB, passing the logo lint (below). Without one the emoji `icon` is shown |
+| `logo` | file name `^[a-z0-9][a-z0-9_-]{0,62}\.svg$` | An SVG in the template folder itself (no directory part, no symlink), UTF-8, at most 256 KiB, passing the logo lint (below). Without one the emoji `icon` is shown |
 | `resources.min_memory_mib` | integer 16–1048576 | Minimum RAM in MiB, as the project's own documentation states it |
 | `resources.min_disk_gib` | integer 1–65536 | Minimum disk in GiB, as the project's own documentation states it. Leave a figure out when upstream documents none; `resources: {}` adds nothing |
 | `screenshots[].file` | `^[a-z0-9][a-z0-9_-]{0,62}\.(png|jpg|webp)$` | A file in the template folder, at most 512 KiB, whose leading bytes match its extension; at most 4096 × 4096 pixels (`tests/validate.py`). No template ships screenshots yet |

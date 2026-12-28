@@ -194,3 +194,6 @@
 *[front door]: The domains service's role in HA that keeps one DNS address per healthy ingress node and orders the main domain's certificate
 *[T_fence]: The fencing safe time, 150 s: after it a lost node is taken as reset and its volumes may move
 *[Longhorn]: The replicated block storage in HA (2 replicas per volume) for the Hub's, domains' and wg's volumes
+*[host care]: Opt-in upkeep of a server's operating system: security updates, announced reboots and health checks
+*[Host care]: Opt-in upkeep of a server's operating system: security updates, announced reboots and health checks
+*[hostcare]: Host care's one-shot root program on each server: it does every check, fix and reboot decision
