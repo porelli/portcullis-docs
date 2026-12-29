@@ -438,11 +438,12 @@ the internal PKI) and verifies:
   answers 200 without a session.
 - **CLI.** `./portcullis status`.
 - **Backup round-trip.** It runs, in order:
+    - A seeded instance backup in `hub_data`'s `backups/` (`.github/ci/build-and-test-app-backups.sh`): `backup --with-app-backups` must hold it (`app_backups: true`), then `./portcullis backup` must leave it out, keep the mail provider's archive and the Hub's own state, say so in one line and in `MANIFEST.json` (`app_backups: false`, `name`).
     - `./portcullis backup` with nothing stopped, then `backup verify --local`. A deliberately damaged backup must fail verification.
     - `status --textfile`.
-    - `backup --offsite` twice to a local restic repository. The second run must be incremental, and retention must collapse same-day snapshots under `keep-daily`.
+    - `backup --offsite` twice to a local restic repository. The second run must be incremental, and retention must collapse same-day snapshots under `keep-daily`. Every kept core snapshot must have its instance-backups snapshot (tag `portcullis-app-backups`, path `/app-backups.tar`, paired by `backup=<name>` and `domain=<domain>`, uploaded before its core).
     - `backup verify` (off-host). A wrong `BACKUP_PASSWORD` must fail, and neither the root token nor the `.env` secrets may appear in the encrypted repository.
-    - **Restore into a fresh stack.** Containers, volumes, `.env`, `secrets/`, `certs/` and local backups are all deleted, as on a new host. Then `restore --yes --from-offsite` must bring back an active Vault, the Keycloak realm, the forward-auth client and the LLDAP user.
+    - **Restore into a fresh stack.** Containers, volumes, `.env`, `secrets/`, `certs/` and local backups are all deleted, as on a new host. Then `restore --yes --from-offsite` must bring back an active Vault, the Keycloak realm, the forward-auth client and the LLDAP user, and the seeded instance backup from its own snapshot (owner `10001`, mode `0600`). Then `restore --from-offsite <core> --app-backups-only` must keep a same-name archive already there as it is, and bring a removed one back.
 
 The step **"Test the VPN service"** (`.github/ci/build-and-test-vpn-service.sh`) runs `./portcullis vpn init` on Docker and checks:
 
@@ -1586,7 +1587,7 @@ The whole stack on a real k3s on `ubuntu-26.04` (90 min), never kind or k3d ([Ku
 - **Sign out** (`.github/ci/e2e-k3s-signout.sh`, after the Hub phase): first Keycloak can read `/hub-data/signin-keycloak.json` but can't list or write `hub-data`; then testuser's YubiKey-certificate sign-in through forward-auth (curl, the Let through form posted), then the site bar's POST to `/oauth2/sign_out`: `302` to `https://<domain>/signed-out`, the old ticket `401` at `/oauth2/auth`, this sign-in's Keycloak session gone (admin API through a port-forward), oauth2-proxy logged no backend-logout error, and Traefik's access log gained no `id_token_hint` line (the backend logout goes to `keycloak-internal:8081`, whose logout path is the access-log-free router `kcinternal-logout`).
 - **VPN**: `vpn init` with the built-in VPN on, a device handshake through `wg-people`, `vpn mode admin` and the break-glass `vpn mode apps`.
 - **Docker → Kubernetes restore**: the Docker phase's backup restored onto the cluster.
-- **The backup destination**: an S3 server (rclone `serve s3`, pinned) in the netns `ext`, outside the cluster; `backup destination set` / `show`, then the exact egress policy, Postgres archiving through the barman-cloud plugin with a completed base backup, the core offsite backup under `core/`, and Longhorn's backup target where the runner has its prerequisites (otherwise that part skips with a notice). The Docker phase's SQLite LLDAP is converted to Postgres by the restore (the users' uuids and row digests kept; a conversion fault refused with nothing switched).
+- **The backup destination**: an S3 server (rclone `serve s3`, pinned) in the netns `ext`, outside the cluster; `backup destination set` / `show`, then the exact egress policy, Postgres archiving through the barman-cloud plugin with a completed base backup, the core offsite backup under `core/` with `hub-backups` as its own paired snapshot (the repository read by the host restic: every core snapshot has an `app-backups.tar` one with the same `backup=` and `domain=`), and Longhorn's backup target where the runner has its prerequisites (otherwise that part skips with a notice). The Docker phase's SQLite LLDAP is converted to Postgres by the restore (the users' uuids and row digests kept; a conversion fault refused with nothing switched).
 
 `.github/ci/e2e-k3s-local.sh steps [--from <n>] [--to <n>]` runs the job's `run:` steps locally on a Linux host (read from `ci.yml`, so they can't drift), amd64 or arm64.
 

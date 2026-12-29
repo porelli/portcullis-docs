@@ -472,7 +472,7 @@ See [Backups](backups.md) for the full picture.
 ### backup
 
 ```
-portcullis backup [--offsite] [--list [--json]]
+portcullis backup [--offsite] [--with-app-backups] [--list [--json]]
 ```
 
 Creates a consistent backup in `backups/<timestamp>/` (mode `0700`) while
@@ -480,14 +480,18 @@ everything keeps running. It contains:
 
 - a Vault raft snapshot
 - a `pg_dump` of the Keycloak database
-- the LLDAP, Hub and ACME volumes (SQLite via its online backup API)
+- the LLDAP, Hub and ACME volumes (SQLite via its online backup API), the Hub's without its app instance backups (`backups/`; on Kubernetes the `hub-backups` volume) but the mail provider's archive this run takes
 - `.env`, `certs/`, `secrets/`, `config/` and the config files
-- `MANIFEST.json` with the sha256 of every file, and the runtime it was taken on (`runtime: {name, version}`)
+- `MANIFEST.json` with the sha256 of every file, the backup's `name`, `app_backups` (whether the instance backups are inside) and the runtime it was taken on (`runtime: {name, version}`)
+
+It prints one line saying the instance backups were left out and how to
+include them ([Backups → App backups](backups.md#app-backups-and-the-core-backup)).
 
 It keeps the newest `BACKUP_KEEP_LOCAL` (default 7) local backups.
 
 It records the run in `monitoring/textfile/backup_local.prom` (and
-`backup_offsite.prom`), and whether offsite is configured and the backup
+`backup_offsite.prom`; `portcullis_backup_app_backups_included` says whether
+that run held the instance backups), and whether offsite is configured and the backup
 timer's next run in `backup_config.prom` (the Hub's
 [Backups tab](hub.md#backups-tab) reads them).
 
@@ -496,7 +500,8 @@ timer's next run in `backup_config.prom` (the Hub's
 
 | Option | Meaning |
 |--------|---------|
-| `--offsite` | Also upload it to the restic repository `BACKUP_REPOSITORY`, encrypted with `BACKUP_PASSWORD`, then apply the retention `BACKUP_KEEP_DAILY/WEEKLY/MONTHLY` (7/4/6). Keep that password **offline**: without it the off-host copies are useless, with it they are the keys to everything |
+| `--offsite` | Also upload it to the restic repository `BACKUP_REPOSITORY`, encrypted with `BACKUP_PASSWORD`: first the Hub's instance backups as their own snapshot (tag `portcullis-app-backups`, paired with the core one by `backup=<name>` and `domain=<domain>`; restic dedups the unchanged archives), then the backup. If either upload fails, `--offsite` fails and the run's snapshots are forgotten, so a core snapshot always has its pair. Then the retention `BACKUP_KEEP_DAILY/WEEKLY/MONTHLY` (7/4/6) applies to the core series, and app snapshots whose core is gone are forgotten. Keep that password **offline**: without it the off-host copies are useless, with it they are the keys to everything |
+| `--with-app-backups` | Keep the Hub's instance backups inside the backup (`hub_data.tar.gz`; Kubernetes: `hub_backups.tar.gz`), as before: slow with large ones. `--offsite` then uploads no separate snapshot |
 | `--list` | List local backups. With `--offsite`, list the restic snapshots; `--json` prints restic's JSON |
 
 ### backup verify
@@ -616,7 +621,8 @@ has what each prefix holds.
 
 ```
 portcullis restore [--yes] [--allow-empty-lldap] <backup-dir>
-portcullis restore [--yes] [--allow-empty-lldap] --from-offsite [SNAPSHOT]
+portcullis restore [--yes] [--allow-empty-lldap] [--without-app-backups] --from-offsite [SNAPSHOT]
+portcullis restore --from-offsite [SNAPSHOT] --app-backups-only
 portcullis restore --list [--offsite]
 ```
 
@@ -626,7 +632,7 @@ Stops Portcullis and restores a backup made by `portcullis backup` or
 - `.env`, `certs/`, `secrets/` and the config files
 - the Vault data: the raft snapshot is restored into a fresh Vault, which then unseals with the backed-up key
 - the Keycloak database: `pg_restore` into a fresh Postgres
-- the LLDAP, Hub and ACME volumes
+- the LLDAP, Hub and ACME volumes; the Hub's instance backups are only added: none already on the host is deleted or rewritten (an archive of the same name is kept), and they are written as the Hub, never through a link
 
 The local images are built on both runtimes (Docker and rootless Podman), then
 everything is started again — unless LLDAP has no users while the restored
@@ -641,7 +647,13 @@ lost since then must be removed again on People → person → Sign-in
 ([Backups](backups.md#restore)).
 
 `--from-offsite` restores `SNAPSHOT` (default: latest) from
-`BACKUP_REPOSITORY`. On a new host without `.env`, export `BACKUP_REPOSITORY`,
+`BACKUP_REPOSITORY`, then adds its paired instance-backups snapshot to the
+Hub's instance backups. A missing pair is a warning (the core restore goes
+on); restic failing on it is an error (the core restore goes on, the command
+exits 1). Both name `portcullis restore --from-offsite <core snapshot>
+--app-backups-only`, which adds only that pair's files and touches nothing
+else (the stack keeps running). `--without-app-backups` skips the pair (a
+fast core-only restore; only with `--from-offsite`). On a new host without `.env`, export `BACKUP_REPOSITORY`,
 `BACKUP_PASSWORD` and the provider credentials first. The `.env` comes from
 the backup.
 
@@ -664,6 +676,8 @@ never detects Kubernetes: run `init --runtime kubernetes` first
 | `-y`, `--yes` | Do not ask for confirmation |
 | `--allow-empty-lldap` | Start even if LLDAP has no users (their Keycloak copies and passkeys are then removed) |
 | `--from-offsite` | Restore from the restic repository |
+| `--without-app-backups` | With `--from-offsite`: don't restore the paired instance-backups snapshot |
+| `--app-backups-only` | With `--from-offsite`: restore only `SNAPSHOT`'s paired instance-backups snapshot, adding files (nothing else is restored or stopped). Refused, with nothing added, if they don't fit ([the room check](backups.md)) |
 | `--list` | List local backups (`--offsite`: restic snapshots) |
 
 ---
