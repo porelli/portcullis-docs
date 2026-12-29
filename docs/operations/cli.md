@@ -947,7 +947,8 @@ admin API on `127.0.0.1:8080` (override with `KEYCLOAK_URL`):
 - ensures the `email-unverified` scope (`email` claim, no `email_verified`) that Hub templates opt into with `keycloak_clients[].email_verified_claim: false`
 - `portcullis-forward-auth`: the `acr`/`groups` scopes, no default acr, requires PKCE S256, the `auth.<domain>` callback (keeps the Hub's extra-domain callbacks), and the `portcullis-invite-client` scope (setup links work only through it; removed from every other client)
 - applies the `PORTAL_DISPLAY_NAME` branding; it creates no user (every person comes from LLDAP)
-- binds the realm's direct grant and reset-credentials flows to `portcullis-direct-grant` / `portcullis-reset-credentials`, and fails unless every sign-in flow (browser, direct grant, reset credentials, the setup links' two) refuses Keycloak-local accounts; when the direct grant's doesn't, it also turns direct access grants off on the clients that have them
+- binds the realm's direct grant and reset-credentials flows to `portcullis-direct-grant` / `portcullis-reset-credentials` and turns direct access grants (the password grant) off on every client of the realm
+- last, checks every way in and fails, naming each one, unless all refuse Keycloak-local accounts: the realm's browser, direct grant and reset-credentials flows; every identity provider's two flows (`portcullis-invite` must exist); every client's `browser` and `direct_grant` flow override; and no client with CIBA or standard token exchange on ([contracts §8.1](../guides/integration-contracts.md), "Directory people only"). An identity provider whose flows lack the check is disabled; `portcullis-invite` is enabled only once its flows are verified
 - never touches the Hub's AI clients (`portcullis.hub.template` = `portcullis-ai`) or its `mcp:*` client scopes
 
 | Option | Meaning |
