@@ -1856,9 +1856,45 @@ came back forever (upstream issue
   admin API; `portcullis-auth` would replace it with the forward-auth session's
   token ("You do not have permission to access this resource").
 
+### Only directory people sign in
+
+Every person comes from LLDAP. Keycloak looks a username up in its own
+database before LLDAP, so an account made by hand in the Keycloak admin
+console (or its API) with a person's username would sign in **as** that
+person, with their groups — and their Hub admin rights when they are in
+`lldap_admin`. The sign-in extension therefore refuses every account in the
+`portcullis` realm that doesn't come from LLDAP (user ruling 2026-12-28):
+
+- every way in runs the check once the account's credentials are checked:
+  passkeys, certificates, passwords, codes and the SSO cookie, setup links
+  (through any identity provider, on the first and every later sign-in),
+  the Hub's per-app access flows, the password grant and password reset.
+  The person sees "This account isn't in the directory; ask your
+  administrator", and the refusal is a `LOGIN_ERROR` `not_in_directory`;
+- the ways in that skip the sign-in flows are off: Keycloak starts with
+  `--features-disabled=impersonation,ciba,token-exchange-standard`, and
+  the password grant is off on every client (nothing in Portcullis uses
+  it);
+- an account that already has a session can't keep it: its token refreshes
+  are refused and its sessions are logged out within about 30 seconds;
+- the only accounts without LLDAP that still work are service accounts of
+  existing clients with service accounts on (enroll's `portcullis-enroll`),
+  and only for their client-credentials tokens: no sign-in flow lets them
+  in. The master realm and its admin console are untouched;
+- `./portcullis keycloak configure` fails, naming each one, if the realm's
+  sign-in flows, any identity provider's flows or any client's flow
+  override lack the check, or a client has CIBA or token exchange on. It
+  disables an identity provider whose flows lack the check, and it turns
+  the password grant off on every client on every run.
+
+To check for such accounts: in the Keycloak admin console, realm
+`portcullis`, **Users**: a user without a "Federation link" is one. Delete
+it; people get their accounts from LLDAP (the Hub's Users page).
+
 ### Keycloak impersonation
 
-Core starts Keycloak with `--features-disabled=impersonation`. Keycloak's own
+Core starts Keycloak with `--features-disabled=impersonation` (with CIBA and
+standard token exchange too: see "Only directory people sign in"). Keycloak's own
 impersonation (the admin console's **Impersonate** button and
 `POST /admin/realms/<realm>/users/{id}/impersonation`) then answers "feature
 disabled", even for a Keycloak console administrator. It is off because it
