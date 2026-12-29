@@ -1665,7 +1665,7 @@ itself:
   middleware.
 
 Routers with **no** forwardAuth middleware (`keycloak`, `keycloak-resources`,
-`lldap` (redirect only), `enroll-invite`, `enroll-invite-assets`, and in the app overlays `headscale`,
+`keycloak-root` and `lldap` (redirects only), `enroll-invite`, `enroll-invite-assets`, and in the app overlays `headscale`,
 `netbird-*`, `docs`) do not strip client-sent `X-Forwarded-Attr-*`. Their
 backends must never trust those headers (none of them reads them).
 
@@ -1707,6 +1707,34 @@ backends must never trust those headers (none of them reads them).
   changed groups reach group-gate, within about a minute. The refresh also ends
   forward-auth sessions at Keycloak's SSO session limits (8 h idle, 12 h max);
   the 168 h cookie lifetime (`cookie_expire`) is only an upper bound.
+- **CSRF cookies, one per sign-in start.** Both oauth2-proxies set
+  `OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST=true` and
+  `OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST_LIMIT=8`. Each sign-in start sets its
+  own CSRF cookie (`_oauth2_proxy_<8 characters of the state's hash>_csrf`,
+  or `__Host-portcullis_ext_<…>_csrf` on extra domains: still Secure,
+  `Path=/` and host-only, so the `__Host-` rules hold). It carries that
+  start's state, OIDC nonce and PKCE verifier, and the callback finds it by
+  its state. With one fixed `_oauth2_proxy_csrf` cookie, parallel starts
+  overwrote each other. For example, the UI's pollers hit an expired session
+  next to the page load, and the sign-in the person finished then sent
+  another start's PKCE verifier: Keycloak refused the code exchange
+  ("PKCE verification failed") and the callback answered 500. Each cookie is
+  about 380 bytes and lives 15 minutes (`cookie_csrf_expire`). On the main
+  domain it is sent to every `<domain>` host, so the limit removes the oldest
+  beyond 8 when a new one is set (at most 9 at once, about 3.5 KB). Without a
+  limit, every unauthenticated poll would add one until requests hit header
+  limits. Core CI holds both values on both proxies and refuses any other
+  CSRF variable name: oauth2-proxy silently ignores an env var that isn't
+  `OAUTH2_PROXY_<option>`.
+- **`auth.<domain>/` goes to the portal.** Keycloak answers its root with
+  `/admin/`, the master realm's username and password login. oauth2-proxy's
+  error page links `/oauth2/sign_in?rd=%2F`, so a sign-in from there used to
+  end on that form. The core router `keycloak-root`
+  (`` Host(`auth.<domain>`) && Path(`/`) ``, priority 20, no forward-auth,
+  the enrol entrypoints like `keycloak`) redirects exactly `/` to
+  the portal `https://<domain>/` (`auth-root-redirect`, a fixed target, query
+  dropped). The console paths (`/admin`, `/realms/master`) keep
+  `keycloak-admin` behind `lldap_admin`.
 - **Session store.** See [below](#session-store-sessions): the refreshed
   session is written back under the same ticket, so the browser's cookie never
   has to change and the forward-auth middlewares need no
