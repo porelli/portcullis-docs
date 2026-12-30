@@ -2291,7 +2291,12 @@ deleted instances' included, newest first:
   the last offsite run (and of the local copy that run uploaded), `local`
   when it is older than the start of the last local run, else `not yet`
   (`unknown` while the core records can't be read). It means "at least
-  once": core and restic retention may have pruned it since. On Kubernetes,
+  once": core and restic retention may have pruned it since. A plain local
+  core backup leaves the instance backups out, so `local` only says the
+  archive predates the last local run: that backup holds it only if it was
+  made with `--with-app-backups` (core's textfile metric
+  `portcullis_backup_app_backups_included{kind="local"}`). An offsite run
+  always uploads them, as their own snapshot ([Backups](backups.md#app-backups-and-the-core-backup)). On Kubernetes,
   where no duration is recorded, a run is taken to have started up to 2 hours
   before it ended.
 - **Back up an instance**: pick a running instance and **Back up now** (the
@@ -2532,9 +2537,19 @@ The **Usage** tab shows how much CPU, memory, network, disk IO and storage each
 app uses, aggregated per app and per container, with the core services as
 their own group, on the primary and on every ready [worker
 server](servers.md). Only Hub administrators see it (it is on `hub.<domain>`
-only). Numbers come from the Hub's own sampler (every 15 s, through the
-existing socket proxy) and storage measurer (daily and on demand): opening
-the page never asks the engine anything, however many people look.
+only). Numbers come from the Hub's own sampler (through the existing socket
+proxy) and storage measurer (daily and on demand): opening the page never asks
+the engine anything, however many people look. The sampler takes a sample
+every 15 s while someone is looking and every minute otherwise. "Looking"
+means any usage read in the last 2 minutes: the Usage page, an app's Usage
+tab, the Live page, the CSV export and the AI usage tools, but also every
+other screen that reads `GET /api/usage`, such as the Marketplace drawer (the
+host's RAM and free disk), the setup form's resource checks and the memory
+hint next to a memory setting. Prometheus scrapes of the metrics listener
+don't count, so while nobody looks the metrics are up to a minute old. After
+a quiet stretch, the first read wakes the sampler: that read can still show
+figures up to a minute old (its "sampled" time says so), and the next refresh
+has a fresh sample.
 
 - **By app** (the default): one row per app instance with CPU ("0.35 CPU",
   with the percentage of its CPU limit or, without one, of the host's
@@ -2598,7 +2613,7 @@ not measured). The same data is in the Portcullis MCP as `usage_overview`
   **N more apps**. Shares are rounded so a column sums to 100 %; a small
   non-zero share reads "< 1 %", never "0 %".
 - **Last sample** / **1 h average** switches every donut between the latest
-  15 s sample and the mean over the last hour (`GET
+  sample and the mean over the last hour, weighted by time (`GET
   /api/usage?window=1h`). While the average is read the cards are dimmed.
 - **Server** (with workers): picks the server the donuts and the header
   describe. Each worker has its own CPUs, memory, disk IO, apps and disks.
@@ -2675,7 +2690,8 @@ described in [Backups](backups.md).
 time a CPU spends waiting for IO counts as idle, as in `top`. On Kubernetes
 there are none.
 
-**Workers.** The primary samples every ready worker in the same 15 s sweep
+**Workers.** The primary samples every ready worker in the same sweep (every
+15 s while someone looks, else every minute)
 through its agent and never waits for one: a worker that is slow or
 unreachable shows its apps as "not measured: <server> is unreachable", one
 whose agent is older than the Hub as "not measured: <server>'s agent is older

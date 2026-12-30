@@ -334,7 +334,7 @@ def resources_line(app: dict) -> str:
 # (scripts/svgsafe.py, a byte copy of tests/svgsafe.py), read without
 # following a symlink, from the template's own directory.
 LOGO_DIR = "logos"
-LOGO_MAX = 64 << 10
+LOGO_MAX = 256 << 10
 LICENSE_MAX = 4 << 10
 LICENSE_KEYS = ("SPDX-FileCopyrightText:", "SPDX-License-Identifier:", "Source:")
 # A credit's source link: https, a host, nothing that could leave the
