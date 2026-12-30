@@ -280,8 +280,8 @@ CI fails if any of these is missing.
 | socket-proxy-traefik / -hub | root | read-only (`tmpfs /run`) | `SYS_CHROOT` | `/_ping` | Exception: HAProxy needs root to open the root-owned socket and `chroot`s to `/` |
 | traefik | root | read-only (`tmpfs /tmp`) | `NET_BIND_SERVICE` | `traefik healthcheck --ping` | Exception: root for ports 80/443 and the root-owned ACME volume. Without `CAP_DAC_OVERRIDE` it reads files by mode only (`certs/server.key` is group 0, `0640`) |
 | postgres | 70:70 | read-only (`tmpfs /var/run/postgresql`, `/tmp`) | — | `pg_isready` | `/var/lib/postgresql` is postgres-owned in the image, so the entrypoint needs no `chown` |
-| vault | 100:1000 | read-only (`tmpfs /tmp`) | — | `vault status` | `disable_mlock` (raft), so no `IPC_LOCK`. Reads `secrets/vault-unseal/` via group 1000 |
-| lldap | 1000 (`-rootless` image) | read-only (`tmpfs /tmp`) | — | `lldap healthcheck` | |
+| vault | 100:1000 | read-only (`tmpfs /tmp`) | — | `wget` of `/v1/sys/health` (`standbyok`, `perfstandbyok`, the DR-secondary and HA-unhealthy codes as 200: passes exactly when `vault status` would; sealed 503, uninitialised 501 and a node removed from raft (530, sealed on removal) fail; no token). On Kubernetes the chart's probes stay the `vault status` exec (the HA voters' readiness and liveness `vault/serving.sh`) on compose's cadence | `disable_mlock` (raft), so no `IPC_LOCK`. Reads `secrets/vault-unseal/` via group 1000 |
+| lldap | 1000 (`-rootless` image) | read-only (`tmpfs /tmp`) | — | `wget` of `/health` + an anonymous root DSE search on the LDAP port 3890 (a fixed request written with `printf`, the reply must carry `objectClass: top`; no bind, no secret in the check, while `lldap healthcheck` derives the key from the seed on every run) | |
 | keycloak | 1000 (image) | **writable** (`tmpfs /tmp`) | — | `/health/ready` | Image `ghcr.io/porelli/portcullis-keycloak` (`KEYCLOAK_IMAGE`). Exception: `start` re-augments the server into `/opt/keycloak/lib` because the x509 lookup provider (and the sign-in extension's providers) are build options; never `--optimized`. Reads `hub_data` read-only (`/hub-data/signin-keycloak.json`, the Hub's sign-in methods and templates, and `impersonation.json`, both 0644; missing, unreadable or invalid = nobody signs in). It has no Hub group: on Docker / Podman the volume root is the Hub image's 0755 `/data`; on Kubernetes the `hub-data` PVC root is 0751, so Keycloak opens those files by name but can't list the volume, and the Hub's 0600 / 0640 files stay out of its reach |
 | sessions (Valkey) | 999:1000 (the image's `valkey`) | read-only (`tmpfs /data`) | — | an unauthenticated `PING` must answer `NOAUTH` | Image `valkey/valkey` alpine, pinned. The [session store](#session-store-sessions) of both oauth2-proxies: no ports, only on `portcullis-sessions`, no persistence (`save ""`, `appendonly no`), `maxmemory 64mb` with `volatile-ttl`, `mem_limit` 128m, `pids_limit` 64. Reads `secrets/sessions/valkey.conf` read-only |
 | forward-auth (oauth2-proxy) | 65532 (distroless) | read-only | — | **none** | Exception: the image has no shell or HTTP client. Sessions in `sessions` (user `forward-auth`), starts once it is healthy |
@@ -1524,8 +1524,8 @@ and your router or host firewall.
   script to exactly that). It is ready only on a 401 within 3 s (every
   5 s, unready after 2 failures), which LLDAP gives only after its database
   lookup, so a pod whose Postgres pool is stuck after a failover leaves the
-  Service. Readiness only: liveness stays `lldap healthcheck` (no
-  database), so a database blip never restarts LLDAP. It writes no row.
+  Service. Readiness only: liveness stays the compose check (HTTP `/health` and
+  the LDAP port, no database), so a database blip never restarts LLDAP. It writes no row.
   **Expected log lines:** LLDAP logs `ERROR … Authentication error for user
   "portcullis-readiness-none"` every 5 s per LLDAP pod: that is this probe,
   not an attack (no such user exists; the period stays 5 s).
