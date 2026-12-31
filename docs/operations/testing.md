@@ -88,6 +88,7 @@ exactly as on a real install. Every step drives the stack through
     - `navigate`: `page.goto` / `page.reload` through `network_retries` (checked with a fake page: a raised abort, a `chrome-error://` page, the reload, the bound, another error not retried).
     - `mail_status_view` / `sync_problem`: `./portcullis mail status --json` is read at exit 0 and 1 (1 only says a check is a Problem); exit 2, no JSON, or a document whose `problem` disagrees with the exit is a failed read. The sync has converged when the provider is wired, reachable, owes no void, isn't held, and has applied the Hub's generation.
     - `confirm_phrase` / `pending_uuids`: the phrase the Hub's `400` asks to be typed (also inside a JSON error body), and the pending removal's uuids. A missing, confirmed, empty or blank-uuid pending removal fails.
+    - `netsettle.network_settled` (`tests/e2e/netsettle.py`, used by e2e-mail, e2e-vpn and e2e-totp): the wait ends once the runner's links and addresses have stayed unchanged for the quiet time, and any change starts that time again. Past the limit it raises an error, or in lenient mode it prints a job warning. Checked with a fake clock and interface reader.
     - `admin_view_problems`: the read-only mail admin view's flow as the browser saw it (method, status, URL per response). Every step of `ADMIN_VIEW_STEPS` (the Hub's `POST /api/mail/admin-view`, the start page and its script, the ticket's `POST /portcullis/open`, `/admin/`, `/api/discover/`, `/login`, `POST /auth/token`, `POST /jmap`) answered below 400 at least once, and no 421 or 403 anywhere; a missing or failed step, or a 421 / 403, is a problem. URLs are reported without their query.
 
 - **`tests/test_e2e_pagecheck.py`** (step "e2e helper unit tests (pagecheck)"). The runner's `python3`, standard library only. It tests the page-check helpers from `tests/e2e/pagecheck.py` (the e2e helper used by the gate and Keycloak page matrices): `matrix()` yields every browser engine × viewport size × color scheme, and `check_page()` checks for no sideways scroll, 44 px touch targets on phone viewports, no console or CSP errors, and for gate pages no script element and no style attribute, and takes a screenshot.
@@ -1230,7 +1231,13 @@ sign-ins that wire, switch and confirm) goes through one helper
 (`e2e_mailcheck.navigate`). It retries only when Chromium aborted the
 navigation on a network change (`net::ERR_NETWORK_CHANGED`, raised or left on
 `chrome-error://`: container starts change the runner's network), at most 4
-attempts, each noted in the job summary. **Nothing leaves the runner:** outbound 25,
+attempts, each noted in the job summary. Before that, the test waits for the
+causes it knows of to settle: after every provider switch's operation (its last
+step takes the new provider down and up again, so its networks are made again),
+after the remote's `docker network connect` / `disconnect` and after
+`mail enable --lan-only`, it waits until the runner's links and addresses have
+stayed unchanged for 5 s (`tests/e2e/netsettle.py`, shared with e2e-vpn and
+e2e-totp). **Nothing leaves the runner:** outbound 25,
 465 and 587 is rejected outside the stack's networks and every name is the
 fake zone's. `tests/e2e/e2e_mail.py` runs, in order:
 
