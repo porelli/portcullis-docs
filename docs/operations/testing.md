@@ -1752,7 +1752,12 @@ before anything prints them), never in an artifact, and removed by an
   R36-17: a cascade fails where it started), with a failure snapshot of that
   moment (`failure-<drill> settle`); fail-fast stops there. A settle that finds CNPG below 3/3 with a
   replica crash-looping runs `ha repair-replicas --yes` once, as the
-  runbook says (R36-19). Placing a singleton on a node before a cut
+  runbook says (R36-19). k3d's settle does the same, once, when CNPG is
+  below 3/3 and `status --json` names a Postgres instance for a re-clone
+  (a crash loop or a pg_rewind that keeps failing: core #255 run
+  52798072733, a former primary whose node restarted during its
+  pg_rewind), checking every 60 s; it is noted in the job summary and
+  the commands' output goes to the `settle-cli.log` artifact. Placing a singleton on a node before a cut
   (`place()`) never cordons: the other servers get the harness's own
   NoSchedule taint `e2e.portcullis.io/placing` (not a CNPG drain taint), and
   a Postgres primary on that node is switched to a replica elsewhere first.

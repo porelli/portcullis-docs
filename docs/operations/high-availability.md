@@ -767,6 +767,14 @@ continue on the primary alone.
    A former primary that crash-loops (its log says "in production" or
    "shut down") may hold the last writes: it is still repaired only with
    the primary and one more instance ready.
+   An instance that **runs but never becomes Ready because its pg_rewind
+   keeps failing** ("postgres's portcullis-pg-<n> on <node> can't rejoin:
+   its pg_rewind keeps failing") is repaired the same way, with the
+   primary and one more instance ready. Seen when a former primary's
+   server restarted in the middle of its pg_rewind: an interrupted
+   pg_rewind leaves the data unusable for another one ("could not find
+   common ancestor of the source and target cluster's timelines"), and
+   CloudNativePG retries it forever.
 3. If an instance runs but doesn't stream, look at the Cluster:
    `kubectl -n cnpg-system get cluster portcullis-pg` (with the CLI's
    context, `secrets/kube/kubeconfig`).

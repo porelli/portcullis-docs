@@ -1942,6 +1942,23 @@ instance is refused (no free server), the re-clone is refused as well,
 named and recorded ("waits for <instance>"), with exit 3: deleting it then
 would leave Postgres a member short with nothing to come back.
 
+And for an instance that **can't rejoin because its pg_rewind keeps
+failing**: running on a live server but never Ready, its running `postgres`
+container's log showing CNPG's "Failed to execute pg_rewind" at least 8
+times (`HA_PG_REWIND_FAILS`) over 5 minutes or more (`HA_PG_REWIND_STUCK_S`,
+seconds), the last within 5 minutes of the log's newest line, the
+pg_rewind error before it "could not find common ancestor of the source
+and target cluster's timelines" (never a connection error: a re-clone
+would meet the same network), with no pg_rewind "Done!" after it. Seen when a former primary's server restarted
+while its pg_rewind was copying: every pg_rewind after that failed with
+"could not find common ancestor of the source and target cluster's
+timelines", and CNPG retries it forever without restarting the container.
+The re-clone discards only what a successful pg_rewind would have (the old
+primary's own writes after the failover); it needs the primary and one
+more instance ready (no primary-only re-clone) and is re-checked right
+before acting. `status` names it ("can't rejoin: its pg_rewind keeps
+failing").
+
 A member is re-made only while a live, schedulable server holds no member
 of its set (checked again right before acting): two members' local volumes
 on one server would lose both with it. Without one, the member is refused
