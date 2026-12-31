@@ -1680,7 +1680,8 @@ needs), thin: the steps are `.github/ci/e2e-ha-k3d-install.sh` and
   nodeadm Ready again — Ready = its `:8443` accepts, `/readyz` —, 150 s
   overall; a sampler records the nodeadm Service's EndpointSlices, the
   nodeadm pods (Ready, deleting), the DNAT targets kube-proxy programmed on
-  the front door's node and the pod IPs in its ipsets about every second,
+  the front door's node and on each nodeadm pod's node, the pod IPs in
+  their ipsets and their kube-router policy chains about every second,
   saved as `ha_dns_failover_nodeadm_node-endpoints.txt` and printed with
   the front door's round lines on a failure or a removal over 35 s), `ha_sentinel_node_cut` (a Sentinel's
   node cut: 30 sign-ins right after, at most 3 failing or taking over 10 s:
