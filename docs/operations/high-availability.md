@@ -498,7 +498,12 @@ second step.
   provider tells it nothing: the counts pause over it, so a slow nodeadm
   delays a change by the time it missed but never blocks it. Only a real
   observation (the node seen unhealthy while its address waits to come
-  back, or seen healthy while it waits to go) starts a count again.
+  back, or seen healthy while it waits to go) starts a count again. A
+  round in which every prober that judges a node sent only an old answer
+  (a stalled nodeagent) tells the front door nothing about that node
+  either, and pauses its counts the same way. A pause longer than 2
+  minutes expires: the counts start over, so an address never goes on
+  failed rounds from minutes ago, nor comes back on passing ones.
 - **Fail static.** The last address of a name is never removed. If every
   node looks unhealthy, nothing changes: the probers are more likely wrong
   than every ingress node at once.
