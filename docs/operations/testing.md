@@ -1531,6 +1531,8 @@ The whole stack with the VPN service (`COMPOSE_PROFILES=wg`, `./portcullis vpn i
 | `gateway_stopped`, `identity_hook_broken`, `wg_stopped` | only that path fails; once stale the tailnet is denied and the built-in VPN isn't; with `wg` down echo-vpn is unreachable on both paths, never on the internet |
 | `server_mode` | `vpn mode server --force`: on `websecure` only the public set answers; `vpn mode apps` with `wg` stopped restores everything |
 
+A reach change (`PUT /api/instances/echo-vpn/reach`) answers 204 at once and the Hub restarts echo-vpn in the background, recreating its compose network. So the test's `set_reach` waits for that restart's op record to end ok and then for the runner's interfaces and addresses to stay unchanged for 5 s. Without that wait, a browser step could run while Docker builds the new bridge, and Chromium would abort it with `net::ERR_NETWORK_CHANGED`.
+
 Keys, configurations and cookies live only in a 0700 temp directory; setup links are masked and there are no Playwright traces. The artifacts are logs and `wg`'s status, never `vpn.json`'s keys, `.env`, `secrets/` or configurations.
 
 ### `e2e-servers` and `e2e-servers-podman` (multiple servers)
