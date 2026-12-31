@@ -494,6 +494,11 @@ second step.
 - **Hysteresis.** An address goes after 3 failed rounds 10 s apart (about
   30 s), comes back after 2 minutes of passing, and each name changes at
   most once a minute.
+  A round where the front door can't read nodeadm's snapshot or the DNS
+  provider tells it nothing: the counts pause over it, so a slow nodeadm
+  delays a change by the time it missed but never blocks it. Only a real
+  observation (the node seen unhealthy while its address waits to come
+  back, or seen healthy while it waits to go) starts a count again.
 - **Fail static.** The last address of a name is never removed. If every
   node looks unhealthy, nothing changes: the probers are more likely wrong
   than every ingress node at once.
