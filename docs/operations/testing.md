@@ -1389,6 +1389,15 @@ SDK (pinned in its `go.mod`):
   `--elicitation url` declares URL-mode elicitation only and turns off the
   SDK's automatic retry, so a 2026-07-28 `input_required` is printed as sent.
 
+The callback port can't change: the Hub registers the AI clients' loopback
+redirect URIs with exactly port 33418. That port is inside Linux's ephemeral
+range, and every test host resolves to 127.0.0.1, so any loopback connection
+(Chromium, urllib, curl) could take 127.0.0.1:33418 as its source port. The
+login's bind would then fail with "address already in use". So e2e-ai and
+e2e-signin run `.github/ci/reserve-loopback-ports.sh 33418` right after the
+port 443 pre-check. It adds the port to `net.ipv4.ip_local_reserved_ports`
+and checks that nothing uses it.
+
 `tests/e2e/e2e_ai.py` scenarios:
 
 1. `gitea_as_alice`: a token for `https://gitea.<d>/mcp`, `tools/list`, and a
