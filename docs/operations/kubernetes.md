@@ -294,6 +294,26 @@ The commands are the same as on Docker:
 - The CLI reaches Vault and Keycloak through `kubectl port-forward` on the
   server's loopback. `lldap-ui` is a port-forward to LLDAP's UI.
 
+### Host care
+
+[Host care](host-care.md) is optional: it updates and reboots each node's
+operating system, and Portcullis runs the same with it off. It is turned on
+[per node, on the node](host-care.md#host-care-on-kubernetes), never from the
+Hub: `./portcullis host enable` on the install host,
+`sudo /usr/local/lib/portcullis/nodeagent hostcare enable` on a joined node,
+or the join command's `--hostcare` on a new one. `nodeagent` runs it, hourly
+and on a request.
+
+The settings are cluster-wide; change them in the [Hub](hub.md#host-care).
+Nodes reboot one at a time, each drained first, inside the host-care window
+or for a reboot request from the Hub, at most once per node in 24 hours. A
+single-node cluster reboots without a drain, and sign-in is down meanwhile.
+
+Without [high availability](high-availability.md), node metrics and their
+alerts don't reach Prometheus
+([Monitoring](monitoring.md#host-care-metrics)). Use the Hub or
+`./portcullis host status`.
+
 ## Apps on Kubernetes
 
 The Hub judges every template and instance before it deploys it. The

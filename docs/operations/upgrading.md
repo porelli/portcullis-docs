@@ -70,6 +70,15 @@ Apps enabled in the Hub are separate compose projects. `upgrade` does not
 restart them. The Hub reconciles them on start and reports anything that is
 not running as [drift](hub.md#drift-detection).
 
+**Host care.** On a single server, primary or worker, `upgrade` doesn't
+replace the installed [host care](host-care.md) program
+(`/usr/local/lib/portcullis/hostcare`): it keeps running the build its last
+`./portcullis host enable` made. Running `host enable` again builds and
+installs the checkout's one; pass your current options, since options you
+leave out go back to their defaults. On Kubernetes, `up` replaces the
+install host's copy, and each `nodeagent` upgrade replaces its node's copy,
+only where host care is on.
+
 ## Backups and rollback
 
 The backup made by `upgrade` is a normal local backup (see [Backups](backups.md)).
