@@ -257,8 +257,16 @@ The commands are the same as on Docker:
 
 - **`up`** syncs `.env`, the secrets and the config files into Secrets and
   ConfigMaps, re-runs the cluster setup and the NetworkPolicy probe, and
-  runs `helm upgrade --install --wait` (up to 10 minutes). Then it writes
-  the **cluster check** the Hub reads (the ConfigMap
+  runs `helm upgrade --install --wait` (up to 10 minutes). Before the
+  release it waits, for up to 5 minutes, until the CloudNativePG webhook
+  answers: the operator rolled out, its webhook Service with a ready
+  endpoint, and a dry-run Cluster that reaches the webhook. If it never
+  answers, nothing is released and the error says why. The operator
+  restarts on its own when it misses its leader lease (a slow etcd, for
+  example while `ha enable` adds servers). If the release then fails
+  because it couldn't reach the webhook, `up` waits again and runs the
+  release again, three runs at most. No other failure is retried. Then it
+  writes the **cluster check** the Hub reads (the ConfigMap
   `portcullis-cluster-check`: the apps namespace's PSA labels and the
   admission bindings: thirteen, listed in the CLI's `KUBE_BINDINGS`).
 - **The cluster check expires.** The Hub refuses every runtime operation
