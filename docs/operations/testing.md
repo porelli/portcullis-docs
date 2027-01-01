@@ -337,10 +337,7 @@ the reviewed exceptions).
   markers (`RDSECRET`, `eyJ`, `AGE-SECRET-KEY`, `_oauth2_proxy`; only the
   line numbers are printed); the stack-depth test (`tests/stack.rs`: inputs
   nested 10,000 deep and more on worker threads of the gate's stack size)
-  in the release profile and again with debug assertions;
-  `porting-go-tests.sh mcp-gate` (strict: every Go test and literal subtest
-  has a row in PORTING.md's "Go test → Rust test mapping", none TODO or
-  PARTIAL; plan Task 26 drops the call with the Go tests), the toolchain
+  in the release profile and again with debug assertions; the toolchain
   check `rust-toolchains-match.sh` and the gocompat copies check
   `gocompat-copies.sh`; and the image, `mcp-gate/Dockerfile` built with
   BuildKit and again with buildah (`--format docker`, which keeps the
@@ -350,7 +347,14 @@ the reviewed exceptions).
   `8080/tcp`, the volume `/data`, the layers exactly
   `/usr/local/bin/mcp-gate` and `/data`) and `rust-image-check.sh` (nothing
   setuid / setgid, the binary root-owned and not writable at run time, a
-  static ELF with a non-executable stack and full RELRO).
+  static ELF with a non-executable stack and full RELRO). Among the crate's
+  tests, `tests/authz.rs` covers the token rules (`token_matrix`;
+  `token_never_counts_certificates`), the refusal of an impersonated token
+  (`impersonated_token_refused`) and the population check before the
+  sign-in rule (`population_before_sign_in_rule`). Access-log lines are
+  written after the response, so a test reads the log only through
+  `gate_env`'s `lines()`, which waits until no request is still being
+  handled and then flushes the log (5 s each at most).
 - **`mcp-gate-fuzz`** (CI job `mcp-gate-fuzz`): the pinned nightly and
   cargo-fuzz, each of the twenty cargo-fuzz targets of `mcp-gate/fuzz` for
   30 s from its seeds (`fuzz/seeds/<target>/`, from `fuzz/make_seeds.py`,
@@ -392,8 +396,8 @@ the reviewed exceptions).
   status, the text, the JSON-RPC code or the `deny:<reason>` differs, with
   the same side effects — or where Rust refuses what Go allowed or
   crashed on (the reviewed exceptions R1–R7, R9, R10 and R12–R16). Each is
-  pinned in `mcp-gate/tests/vectors/accepted/` (one file per case, listed in
-  its `README.md` with its class, Go's outcome, Rust's and the test that
+  pinned in `mcp-gate/tests/vectors/accepted/` (one file per pin, some with
+  several cases, each listed in its `README.md` with its class, Go's outcome, Rust's and the test that
   replays it) and named in PORTING.md "Deny-side classes" and "Reviewed
   exceptions". Among them: a handler panic answers 500 (Go aborted the
   connection) and a failing random source 503 (Go's process died); a forged, tampered or foreign list
@@ -411,12 +415,17 @@ the reviewed exceptions).
   `mcp-gate-diff-merge`) ran both images side by side on the same
   scenarios, fakes and fixtures. Its compare step (`compare.py`) compared
   each step's record as bytes — the answer, the SSE events, the backend
-  requests, the access-log lines and stderr —, normalising only the
-  `Date` header and log timestamps, a `Content-Length` that matches the
-  compared body, the random ids (numbered per field in order of
-  appearance, so a swap is a difference), Rust's cursor envelope (compared
-  by its inner bytes), the log's `time` and `duration_ms` (as a class) and
-  each side's own addresses and paths in stderr.
+  requests, the access-log lines and stderr —, normalising the `Date`
+  header and log timestamps, a `Content-Length` that matches the compared
+  body, the random ids (numbered per field in order of appearance, so a
+  swap is a difference), Rust's cursor envelope (compared by its inner
+  bytes), the log's `time` and `duration_ms` (as a class) and each side's
+  own addresses and paths in stderr. Where Go's order is a race, records
+  were compared as multisets: an aggregate fan-out's upstream calls and
+  lines, the background listen (`subscriptions/listen` or the standalone
+  GET), parallel steps, and a run of adjacent `list_changed` events; and
+  Rust's warning about dropped aggregate names, which quotes a name outside
+  the tool alphabet (class E10), was turned back into Go's raw form first.
   Any difference on an allow, or a backend request Go never sent, failed
   the run; a deny-side difference passed only through its pin in
   `accepted/`, matched to the pin's content; a pinned case Rust now
