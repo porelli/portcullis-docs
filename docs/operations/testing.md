@@ -88,6 +88,7 @@ exactly as on a real install. Every step drives the stack through
     - `navigate`: `page.goto` / `page.reload` through `network_retries` (checked with a fake page: a raised abort, a `chrome-error://` page, the reload, the bound, another error not retried).
     - `mail_status_view` / `sync_problem`: `./portcullis mail status --json` is read at exit 0 and 1 (1 only says a check is a Problem); exit 2, no JSON, or a document whose `problem` disagrees with the exit is a failed read. The sync has converged when the provider is wired, reachable, owes no void, isn't held, and has applied the Hub's generation.
     - `confirm_phrase` / `pending_uuids`: the phrase the Hub's `400` asks to be typed (also inside a JSON error body), and the pending removal's uuids. A missing, confirmed, empty or blank-uuid pending removal fails.
+    - `netsettle.network_settled` (`tests/e2e/netsettle.py`, used by e2e-mail, e2e-vpn and e2e-totp): the wait ends once the runner's links and addresses have stayed unchanged for the quiet time, and any change starts that time again. Past the limit it raises an error, or in lenient mode it prints a job warning. Checked with a fake clock and interface reader.
     - `admin_view_problems`: the read-only mail admin view's flow as the browser saw it (method, status, URL per response). Every step of `ADMIN_VIEW_STEPS` (the Hub's `POST /api/mail/admin-view`, the start page and its script, the ticket's `POST /portcullis/open`, `/admin/`, `/api/discover/`, `/login`, `POST /auth/token`, `POST /jmap`) answered below 400 at least once, and no 421 or 403 anywhere; a missing or failed step, or a 421 / 403, is a problem. URLs are reported without their query.
 
 - **`tests/test_e2e_pagecheck.py`** (step "e2e helper unit tests (pagecheck)"). The runner's `python3`, standard library only. It tests the page-check helpers from `tests/e2e/pagecheck.py` (the e2e helper used by the gate and Keycloak page matrices): `matrix()` yields every browser engine × viewport size × color scheme, and `check_page()` checks for no sideways scroll, 44 px touch targets on phone viewports, no console or CSP errors, and for gate pages no script element and no style attribute, and takes a screenshot.
@@ -1366,7 +1367,13 @@ sign-ins that wire, switch and confirm) goes through one helper
 (`e2e_mailcheck.navigate`). It retries only when Chromium aborted the
 navigation on a network change (`net::ERR_NETWORK_CHANGED`, raised or left on
 `chrome-error://`: container starts change the runner's network), at most 4
-attempts, each noted in the job summary. **Nothing leaves the runner:** outbound 25,
+attempts, each noted in the job summary. Before that, the test waits for the
+causes it knows of to settle: after every provider switch's operation (its last
+step takes the new provider down and up again, so its networks are made again),
+after the remote's `docker network connect` / `disconnect` and after
+`mail enable --lan-only`, it waits until the runner's links and addresses have
+stayed unchanged for 5 s (`tests/e2e/netsettle.py`, shared with e2e-vpn and
+e2e-totp). **Nothing leaves the runner:** outbound 25,
 465 and 587 is rejected outside the stack's networks and every name is the
 fake zone's. `tests/e2e/e2e_mail.py` runs, in order:
 
@@ -2209,11 +2216,24 @@ Core CI caches what it safely can. Caches are written only on pushes to `main`.
 
 - **Infra and monitoring images:** cached by the local composite action `.github/actions/cached-images`.
     - The cache key is the runner image (`ImageOS`: `ubuntu24`, `ubuntu26`, …; `self-hosted` on the builder) and a hash of each job's pinned image list. Refs without a digest are refused. A tarball saved by one image's Docker doesn't load reliably on another's, so jobs on 24.04 and 26.04 never share one.
-    - After `docker load`, every name set by the tarball is removed. Each ref is then re-pulled by its pinned digest (with retry and backoff), so the engine reuses a loaded image only if its content-addressed ID matches the registry's config digest.
+    - After `docker load`, every name set by the tarball is removed. Each ref is then re-pulled by its pinned digest (through `.github/ci/pull-retry.sh`, below), so the engine reuses a loaded image only if its content-addressed ID matches the registry's config digest.
 - **enroll, group-gate and wg images:** buildx layer cache (`type=gha`).
 - **ghcr.io pulls:** every job that pulls images logs in to ghcr.io first, through the local composite action `.github/actions/ghcr-login`. It uses the job's `GITHUB_TOKEN` (the workflow grants `packages: read`), so the pulls count against the token rather than the runners' shared address, which ghcr rate-limits (`error from registry: retry-after …`). The action first asks ghcr's token endpoint whether the token may pull. If it may not (a caller that didn't grant `packages: read`), the login is skipped and the pulls stay anonymous. The token reaches no command line or log: `docker/login-action` (pinned by SHA) logs in with `--password-stdin` and logs out in its post step.
+- **Registry faults:** the login doesn't lift ghcr's `toomanyrequests: retry-after: …, allowed: 44000/minute`. Logged-in pulls hit it too, and it can refuse one repository for minutes. So every explicit pull goes through `.github/ci/pull-retry.sh`: cached-images, keycloak-image, the template image pulls, and the k3d node, tools and proxy images before `k3d cluster create` (k3d pulls a missing image itself, anonymously and without a retry).
+    - It retries only registry and network faults: 429, `toomanyrequests`, registry 5xx, timeouts, resets, DNS and token-endpoint errors. Any other error, such as `manifest unknown` or `denied`, fails at once.
+    - Up to 8 tries, with a backoff of 15, 30, 60, 90, then 120 s plus 0–9 s of jitter (about 9 min). Each retry logs a `::warning::` line with the registry's answer.
+    - compose's own pulls have no retry. The jobs that start core with compose but don't use cached-images (e2e-ssh, e2e-dbupgrade, e2e-servers, e2e-servers-podman, e2e-k3s, e2e-podman, e2e-hostcare-local) first run `pull-retry.sh --ghcr-core`, which pulls every `tag@sha256` ghcr.io image in `docker-compose.yml` (the socket proxies).
+    - Pulls inside a cluster (CloudNativePG's images in k3s / k3d) are retried by the kubelet's own image-pull backoff. No registry credential is put into a cluster.
+- **Docker Hub pulls:** there is no Docker Hub credential, so there is no login. Docker Hub rate-limits the runners' shared address too (`toomanyrequests: You have reached your unauthenticated pull rate limit`), and it sometimes answers 502. So docker.io pulls go through Google's public Docker Hub cache `mirror.gcr.io` first, and through Docker Hub when the mirror fails or lacks the image.
+    - On GitHub-hosted runners, `.github/actions/ghcr-login` first runs `.github/ci/dockerhub-mirror.sh`. It adds the mirror to `/etc/docker/daemon.json` (merged with what is there) and restarts dockerd, so it runs before any container starts. Every pull through that daemon uses the mirror: compose, `docker pull`, `docker build`, the Hub's pulls through its socket proxy, and k3d's. The builder and the EC2 runners keep their own configuration.
+    - The k3d nodes (the `registries` block of e2e-ha-k3d-install.sh's config) and e2e-k3s' k3s (`/etc/rancher/k3s/registries.yaml`, written by the CI install script; the CLI never writes it) use the same mirror for docker.io.
+    - Every image is pinned by digest, and the engine checks the content against it, so the mirror can't change what runs.
 - **Go:** module and build cache through `setup-go`, with `go mod verify`.
-- **Python:** pip and Playwright browsers, cached on the runner image (`ImageOS`, as above: Playwright's browser builds are per distro) and the pinned requirements file (`tests/e2e/requirements-signin.txt` and the other hashed e2e files are installed with `--require-hashes`).
+- **Playwright:** every job that installs Playwright's browsers uses the local composite action `.github/actions/playwright-browsers` (with `.github/ci/playwright-install.sh`). The e2e venv itself is installed from the pinned requirements files without a cache (the hashed e2e files with `--require-hashes`).
+    - The browsers (`~/.cache/ms-playwright`) are cached on the runner image (`ImageOS` and the architecture: browser builds are per distro), the Playwright version (`playwright --version`) and the browser list.
+    - The `.deb` files that `playwright install-deps` (and extra packages such as `libnss3-tools`) fetch are cached in `/var/cache/portcullis-ci-debs`. The key adds `ImageVersion`; an older image's entry is restored as a base. apt uses a cached `.deb` only when its hashes match the signed index, and fetches the rest again.
+    - The OS packages go in two passes. First a download-only pass: each try is limited to 4 min (safe to stop, since dpkg isn't touched and apt resumes a partial file). Then the install, which reads the local `.deb` files and isn't time-limited. apt itself retries 3 times with 30 s timeouts.
+    - Downloads are retried up to 3 times (20 and 40 s apart), and only on network faults: a try that hit its time limit, or output naming a network error. Anything else fails at once. Each retry logs a `::warning::` line saying why. This answers a slow Ubuntu mirror (about 250 kB/s from azure.archive.ubuntu.com), which used to run install-deps into its 10 min step limit.
 - **Runner images:** every job that installs Playwright's system packages (`playwright install-deps`) runs on `ubuntu-24.04`; the 26.04 image lacks some of its font packages. e2e-podman, e2e-k3s and e2e-servers* stay on `ubuntu-26.04` (e2e-servers installs Playwright's deps there, which resolve).
 
 The revocation check waits up to 180s, because Vault rebuilds delta CRLs at most once a minute.
