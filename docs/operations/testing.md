@@ -352,9 +352,10 @@ the reviewed exceptions).
   `token_never_counts_certificates`), the refusal of an impersonated token
   (`impersonated_token_refused`) and the population check before the
   sign-in rule (`population_before_sign_in_rule`). Access-log lines are
-  written after the response, so a test reads the log only through
+  written after the response, so a test reads the log through
   `gate_env`'s `lines()`, which waits until no request is still being
-  handled and then flushes the log (5 s each at most).
+  handled and then flushes the log (5 s each at most), or directly once the
+  gate has stopped or drained.
 - **`mcp-gate-fuzz`** (CI job `mcp-gate-fuzz`): the pinned nightly and
   cargo-fuzz, each of the twenty cargo-fuzz targets of `mcp-gate/fuzz` for
   30 s from its seeds (`fuzz/seeds/<target>/`, from `fuzz/make_seeds.py`,
@@ -423,9 +424,10 @@ the reviewed exceptions).
   own addresses and paths in stderr. Where Go's order is a race, records
   were compared as multisets: an aggregate fan-out's upstream calls and
   lines, the background listen (`subscriptions/listen` or the standalone
-  GET), parallel steps, and a run of adjacent `list_changed` events; and
+  GET), parallel steps, and a run of adjacent `list_changed` events.
   Rust's warning about dropped aggregate names, which quotes a name outside
-  the tool alphabet (class E10), was turned back into Go's raw form first.
+  the tool alphabet (class E10), was turned back into Go's raw form before
+  the comparison.
   Any difference on an allow, or a backend request Go never sent, failed
   the run; a deny-side difference passed only through its pin in
   `accepted/`, matched to the pin's content; a pinned case Rust now
