@@ -381,15 +381,22 @@ the reviewed exceptions).
       copied by the Hub;
     - `accepted/`: the accepted cases (below);
     - `cctv/`: the C2SP age test kit.
-- **`tests/diff_fixed.rs`** replays `mcp-gate/tests/vectors/diff_fixed.json.gz`,
+- **`tests/diff_fixed.rs`** replays `mcp-gate/tests/vectors/diff_fixed.json`,
   the export of the differential harness's last green run (CI run
-  53096209121), pinned by its run id, scenario and step counts, sha256 and
-  the names of the scenarios the replay skips. It runs the export's secret
-  scan, replays every start-up scenario through the real binary (exit code,
-  stderr and stdout), and replays every serving scenario in-process against
-  fakes that answer from the recording: the answers, the access-log lines,
-  stderr and every request the gate sent a fake must come back byte for
-  byte.
+  53096209121: 99 scenarios, 546 steps), pinned by its run id, scenario and
+  step counts, sha256 and the names of the 21 scenarios the replay skips.
+  It runs the export's secret scan, replays every start-up scenario through
+  the real binary (exit code, stderr and stdout), and replays every serving
+  scenario in-process against fakes that answer from the recording: the
+  answers, the access-log lines, stderr and every request the gate sent a
+  fake must come back byte for byte. Values too large for the export are
+  kept as sha256 and length: the fakes' large answers are rebuilt from the
+  harness's generator and accepted only on that sha256, and the gate's own
+  large answers are compared by it. Skipped, by name: the mcpclient flows,
+  the g28 disk-full group, the parallel steps, and eight scenarios whose
+  fakes' timing the recording doesn't hold (`SKIP_SCENARIOS`, each with its
+  reason). CI's `mcp-gate-rust` sets `MCP_GATE_DIFF_REQUIRE=1`, so a missing
+  export fails.
 - **The accepted cases.** The port's proof bar (bar B): every allow is
   equal to the Go gate's byte for byte (answers, SSE event sequences, the
   requests to companions, the Hub and Keycloak, access-log lines, state).
