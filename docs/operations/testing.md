@@ -1152,6 +1152,29 @@ After the sign-in tests, **the Keycloak page matrix** (`.github/ci/e2e-keycloak-
 `tests/e2e/e2e_signin.py`'s and `e2e_filesharing.py`'s fresh sign-ins on
 people.&lt;domain&gt; use the redirect `https://people.<d>/signin`.
 
+**Playwright's client-certificate proxy crash.** Every case runs through
+`tests/e2e/pwdriver.py`, which works around
+[microsoft/playwright#44866](https://github.com/microsoft/playwright/issues/44866).
+Here is the bug. When the server side of an HTTP/2 tunnel that is already
+open in a `client_certificates` context errors (for example, the connection
+is reset), the proxy answers with its own 503 page on the browser's socket,
+which is still live. The driver's node then aborts with `Assertion failed:
+is_write_in_progress()` in `Http2Session::OnStreamAfterWrite`, or with
+`!current_write_` in `TLSWrap::DoWrite`, and every context dies with it.
+
+The driver's stderr goes through a pipe and is still copied to the job log.
+A case is run once more, with a fresh driver and Chromium, only when both of
+these are true:
+
+- it failed on a closed target or connection;
+- the driver's stderr holds that exact assertion.
+
+The job log then shows a `::warning` and a `PLAYWRIGHT DRIVER CRASH in
+<check>` line. Any other failure fails the case as before. The HTTP/2 +
+client-certificate path stays as a real browser uses it. Playwright's main
+fixed the bug in #44880, which no release has yet (1.66.1 doesn't): drop
+the module once the pinned Playwright carries that fix.
+
 The throwaway `ci-kick-<n>` groups are deleted at the end (best effort).
 `./portcullis signin reset-core` is covered by `build-and-test` (above). The
 setup link landing on the step-up page is `e2e` scenario 2. Failure artifacts:
