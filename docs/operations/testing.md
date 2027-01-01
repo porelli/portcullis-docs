@@ -147,16 +147,16 @@ exactly as on a real install. Every step drives the stack through
     - **Saturation under 128 MiB.** `tests/saturation.rs` with `SAT_MODE=all`: the three roles at once past their bounds, the server alone in a `--memory 128m` container and the load in another. It passes only with `oom_kill 0`, every role still serving afterwards.
 - **`wg-fuzz`** job (CI job `wg-fuzz`): the pinned nightly and cargo-fuzz, each target of `wg/fuzz` for 60 s from its seeds (tunnel datagrams, tunnel IP packets, DNS messages, resolver requests, agent metrics responses, a gateway's edge stream, link's CONNECT requests, the people role's HTTP). A crash fails the job and uploads its input as `wg-fuzz-crashes`; `cargo test` replays seeds and crash regressions.
 - **domains** (`domains/`): `go mod verify`, `go vet` (with and without the `testprovider` tag), `gofmt`, a check that the production build never links `internal/fakedns`, and `go test -race ./...` (in-process Pebble, the fake libdns provider and DNS server). **DNS hardening** (contract §12): `internal/dnsplan` (the record sets, the plan diff, the CAA merge rule — other CAs' entries kept, ours replaced, `TestMergeKeepsOtherIssuers` —, CAA values formatted differently from ours and the CA's judgement, `TestWouldIssueFormatting`, the RFC 8659 climb incl. an added child of the main domain, a CNAME blocking the address set, `TestCNAMEBlocksAddressApply`, a failed lookup reading `unknown`, never ok, `TestBuildLookupFailureUnknown`), `internal/dnssec` (the chain check's states on fakedns zones signed with miekg/dns: secure, unsigned, `ds_missing`, `ds_mismatch`, bogus by SERVFAIL then CD, an insecure parent), the account switch order (register → CAA → seen at **both** resolvers → order, `TestWaitCAABothResolvers`), `DELETE` and `DNS_CAA=false` removing only our CAA entries, the unknown CA skipping the set, per-record providers (cloudflare / porkbun) never dropping below our entries during a switch, the Cloudflare signer and Route 53 status reader against `httptest` fakes, DigitalOcean CAA through godo, and the one-shot tool (`domains dns plan|apply|check|dnssec-enable`: stdin only, unknown keys refused, credentials refused by `check`, the exit codes, `traefik-account-uri` printing only the URI). **HA certificates** (plan Task 29): `TestIssueMainPebble` (the front door's own account orders `<d>` + `*.<d>` against in-process Pebble, only TXT at `_acme-challenge.<d>` written and cleaned, a standby orders nothing, a renewal after the leader moved reuses the stored account), `TestRenewOnlySameAccount`, `TestFrontdoorAccountSeparate` (never the added-domains account), `TestFrontdoorControlClient` (`domains frontdoor account-uri | issue`), `TestServableHAIncludesMain` / `TestServableHAExcludesMailHost` / `TestServableNonHAUnchanged`, `TestHAServesFrontdoorCert` (the last good pair over a torn read); fix round 1: `TestAccountPerCARevertKeepsOld` (one account per CA: a flip to CA B and back keeps and renews with CA A's), `TestCertStatus`, `TestSealUnseal` (the backup's `frontdoor.age`), `frontdoor/TestNotDueReasonLoggedOnce`, and `issue` of a current certificate ordering nothing; fix round 2: `TestRevertAfterOrder` (B ordered and served, reverted to A: A's own slot served again and its renewal tracked; with no A certificate `IssueMainFor(A)` orders), `TestAccountKeyInjective` (another CA's account under a key refused); `tests/test_shell_libs.sh` covers `dns_flip_main_account` (relax → settle → issue → re-pin; stops before the order when not settled, a saved settle point ahead or the public check refusing) and `config apply`'s HA flip (relax not settled → the front door's CA and account unchanged; settled → `.env` + the pending mark, `up` finishes; `ACME_STAGING` reverted mid-flip → a flip back: settle, the mark for the old value, the next `up` orders or keeps the old CA's certificate and re-pins it; the backup skipped only when neither Secret exists), the backup / restore of `frontdoor.age`, the status line; `e2e-k3s-assert.sh` checks the chart's front-door RBAC live (`auth can-i`: get / update of its two Secrets only, no list; the Hub and Traefik read neither); promtool tests `PortcullisFrontdoorCertExpiring`; `tests/k8s_hardening.py` the front door's two Secrets (by name in its Role, `frontdoor-acme` mounted by nobody, `frontdoor-cert` by the domains service only, read-only).
-- **mcp-gate** (`mcp-gate/`): `go mod verify`, `go vet`, `gofmt`, `go test -race ./...`. The shared test vector of contract §15.4 (`internal/config/testdata/mcp-gate.json` and `mcp-credentials.json`, byte-identical to the Hub's `internal/aigate/testdata/`; gate file v2) is decoded strictly and re-encoded byte for byte; `TestConfigV2Strict` refuses version 1, `acr_loa` / `min_loa`, a rule leaf outside `methods`, groups of 9, depth 5, more than 48 leaves and a companion whose rule needs a certificate. `internal/signin` runs the shared sign-in vectors (`internal/signin/testdata/signin_vectors.json`, a byte copy of the Hub's `internal/signin/testdata/vectors.json`): rule shapes, meeting a rule, alternatives, the reader rejects. The step after the tests ("mcp-gate shared vectors match the Hub") compares all three files with the same-named Hub branch, else main, the same way (exact branch, at the listed commit). The tests cover the token rules (signature, issuer, audience, scope, client, the sign-in rule over the token's `amr` — a certificate, `inv`, an unknown or switched-off method never counts (`TestTokenNeverCountsCertificates`), checked after the population and met or refused on the people and admin resources too (`TestPopulationBeforeSignInRule`) —, population, `Origin`; a rule that doesn't decode names its path, never its value), resource metadata, protocol versions, tool policy, confirmations and continuations, rate limits, the access log (refusing unloggable calls), the aggregate (names, collisions, per-upstream clients and sign-in rules — `TestAggregatePerUpstreamRule`, entries keyed on the token's method set), the Portcullis proxy, and the `impersonated` refusal: a token with an `act` or `pc_imp` claim is refused (`TestImpersonatedTokenRefused`). The gate writes a request's access-log line after the response has gone out. Before reading the log, the end-to-end tests therefore wait until every request they sent (except the open `GET` stream) has finished being handled, then flush the log's queue. A test never reads a line that is still on its way. The compose wiring check also asserts the gate's networks (exactly `portcullis-mcp` with the Hub and Keycloak, and `portcullis-proxy` at its fixed IP), its secret mounts, `mcp_gate_data` (read-only in the Hub) and that no router targets the Hub's port 8890. A second check (sign-in part 2) pins `group_gate_data` to exactly group-gate (read-write at `/data`, `10003:10003` + group `10001`) and the Hub (read-write at `/group-gate-data`), group-gate's two CA files (read-only under `/etc/group-gate/ca/`) and both CAs' CRL lists, the Hub's `HUB_CLIENT_CERT_TTL` / `HUB_CERT_EXPIRY_WARN_DAYS`, Keycloak's `PORTCULLIS_SIGNIN_URL`, no self-service middleware, and `enroll-invite` (`PathPrefix(/invite/)`, `rate-limit-auth`) and `enroll-invite-assets` (exactly enroll's five asset `Path()`s, `rate-limit@file`, priority 120 > 110) as the only routers on `enroll.<domain>`; `tests/test_cli.sh` checks the same wiring in the files, the realm's two x509 executions and events settings, `keycloak configure` pushing each x509 config by its alias, and that no text names the retired `enroll.<domain>` self-service pages.
+- **mcp-gate** (`mcp-gate/`, the Rust gate) is tested in its own jobs, [`mcp-gate-rust` and `mcp-gate-fuzz`](#mcp-gate-rust-and-mcp-gate-fuzz) (below). unit-tests' step **"Shared mcp-gate vectors match the Hub"** compares the gate's vectors shared with the Hub byte for byte with the same-named Hub branch, else main (the exact branch, the files fetched at the commit `git ls-remote` listed), each with its canonical side: the Hub's for the §15.4 gate files (`mcp-gate/tests/vectors/contract/mcp-gate.json` and `mcp-credentials.json` = the Hub's `internal/aigate/testdata/`) and the sign-in rule vectors (`mcp-gate/tests/vectors/signin_vectors.json` = `internal/signin/testdata/vectors.json`); core's for the canonical-JSON vectors (`mcp-gate/tests/vectors/shared/canon_vectors.json` → the Hub's `internal/mcpsdk/testdata/`) and the access-log wire vectors (`shared/accesslog_wire.json` → `internal/hub/testdata/`). A difference fails the step and names the side to copy from. The compose wiring check also asserts the gate's networks (exactly `portcullis-mcp` with the Hub and Keycloak, and `portcullis-proxy` at its fixed IP), its secret mounts, `mcp_gate_data` (read-only in the Hub) and that no router targets the Hub's port 8890. A second check (sign-in part 2) pins `group_gate_data` to exactly group-gate (read-write at `/data`, `10003:10003` + group `10001`) and the Hub (read-write at `/group-gate-data`), group-gate's two CA files (read-only under `/etc/group-gate/ca/`) and both CAs' CRL lists, the Hub's `HUB_CLIENT_CERT_TTL` / `HUB_CERT_EXPIRY_WARN_DAYS`, Keycloak's `PORTCULLIS_SIGNIN_URL`, no self-service middleware, and `enroll-invite` (`PathPrefix(/invite/)`, `rate-limit-auth`) and `enroll-invite-assets` (exactly enroll's five asset `Path()`s, `rate-limit@file`, priority 120 > 110) as the only routers on `enroll.<domain>`; `tests/test_cli.sh` checks the same wiring in the files, the realm's two x509 executions and events settings, `keycloak configure` pushing each x509 config by its alias, and that no text names the retired `enroll.<domain>` self-service pages.
 
 - **Kubernetes chart static checks** (`.github/ci/unit-tests-kube-static.sh`, [Kubernetes](kubernetes.md)): with pinned `helm` and `kubeconform`, `helm lint` and `helm template` of `charts/portcullis` through `kubeconform -strict` against the Kubernetes 1.33 schemas (the floor, from a pinned commit of yannh/kubernetes-json-schema) and the pinned Traefik CRDs (the downloaded schemas are kept in the Actions cache, keyed on the pins and saved by push runs on main; a kubeconform run whose every failure is a schema download runs again, up to 3 times in all, and the last run's result stands, so validation is never skipped); `tests/k8s_parity.py` (the chart against compose, with the deltas in `tests/k8s_parity_deltas.yaml`; on both sides only enroll's five static files, `enroll/src/assets.rs`, leave `rate-limit-auth` on `enroll.<domain>`: the winning router of each asset path and of the pages and near-miss paths), `tests/k8s_netpol_matrix.py` (every allowed and denied path), `tests/k8s_hardening.py` (the hardening baseline, every ServiceAccount's Secret access included), and the byte copies shared with the Hub: the Hub's two Roles in `charts/portcullis/files/` and `kube/admission/{policies,bindings,params}.yaml` against the Hub's `internal/runtime/kube/testdata/` (the same-named Hub branch, else main). Core is the only editor of `kube/admission/`; The chart's image map is read from `docker-compose.yml` at render time (`kube_image_pins`; only `charts/portcullis/kube-images.json` holds CloudNativePG's PostgreSQL and the descheduler), and `tests/k8s_parity.py` `check_chart_images` holds it to compose and every rendered pod's image to it. The Traefik CRD bundle `charts/portcullis/crds/traefik.yaml` has no version in its name. It must be byte-for-byte Traefik's own `kubernetes-crd-definition-v1.yml` at the compose Traefik tag. A Traefik bump that leaves the CRDs alone (a Dependabot PR included) passes as it is. One that changes them fails until the new file is copied in and its new fields are reviewed against the edge-routes admission allowlists.
 
 ### Rust hardening
 
 group-gate was the first Rust component, and these checks are set up so that
-the other crates reuse them: enroll (`enroll-rust`) and wg (`wg-rust`,
-`wg-fuzz`) run the lint table, cargo-deny and their own image checks, and
-mcp-gate will when it is ported.
+the other crates reuse them: enroll (`enroll-rust`), wg (`wg-rust`,
+`wg-fuzz`) and mcp-gate (`mcp-gate-rust`, `mcp-gate-fuzz`) run the lint
+table, cargo-deny and their own image checks.
 `.github/ci/rust-hardening.sh` runs the checks every crate shares:
 `install-deny`, `install-fuzz`, `deny <crate>`, `lints <crate>`,
 `locks <crate>`, `seeds <crate>` and `fuzz <crate> <secs>`.
@@ -180,7 +180,8 @@ fails on:
   BSD-2/3-Clause, ISC, MPL-2.0, Unicode-3.0, Zlib or 0BSD (smoltcp).
 
 `wg-rust` runs the same `deny.toml` on `wg/Cargo.lock` and
-`wg/fuzz/Cargo.lock`.
+`wg/fuzz/Cargo.lock`, and `mcp-gate-rust` on `mcp-gate/Cargo.lock` and
+`mcp-gate/fuzz/Cargo.lock`.
 
 Every exception carries its reason in `deny.toml`. There is one today:
 libfuzzer-sys's NCSA licence (LLVM's libFuzzer, permissive), used only by the
@@ -300,6 +301,13 @@ way in build-and-test against `.github/ci/container-specs/wg.json`, with the
 people and link roles on: its six networks, its mounts, only the two UDP ports
 published, no capability or device, 128 MiB and 128 pids.
 
+mcp-gate's image is checked by [`mcp-gate-rust`](#mcp-gate-rust-and-mcp-gate-fuzz).
+The running `mcp-gate` is checked in build-and-test (step "Check the running
+mcp-gate against its container spec") against
+`.github/ci/container-specs/mcp-gate.json`: `10005:10005` with group 10001
+only, the networks `portcullis-mcp` and `portcullis-proxy`, its four mounts,
+a tmpfs `/tmp`, no published port, 1 GiB and 256 pids.
+
 #### Running them locally
 
 ```bash
@@ -308,6 +316,134 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo deny --manifest-path Cargo.toml --locked --config ../deny.toml check
 cargo +nightly-2026-12-15 fuzz run -a decide /tmp/corpus/decide fuzz/seeds/decide -- -max_total_time=600
 ```
+
+### `mcp-gate-rust` and `mcp-gate-fuzz`
+
+The MCP gate is the Rust crate `mcp-gate/`; `mcp-gate/PORTING.md` is the
+record of its port from Go (what maps to what, the accepted differences,
+the reviewed exceptions).
+
+- **`mcp-gate-rust`** (CI job `mcp-gate-rust`, 80 min): the Rust toolchain
+  at the crate's `rust-toolchain.toml` channel (`rust-toolchain.sh
+  mcp-gate`); `rust-crate-check.sh` on `rust-shared/gocompat` with
+  `--all-features`; the [Rust hardening](#rust-hardening) steps for
+  mcp-gate: clippy with `-D warnings` and the crate's `clippy.toml` (case
+  folding only through `gocompat::strings`; an upstream session's `close`
+  only in its one reviewed place), the `[lints]` table, cargo-deny, `locks`
+  (`fuzz/Cargo.lock` holds every `Cargo.lock` version) and `seeds` (the
+  committed seeds are `fuzz/make_seeds.py`'s output); `cargo fmt --check`,
+  clippy and `cargo test --locked` on the crate (`RUST_CHECK_REQUIRE_TESTS`:
+  `cli_usage_exit_2`, `no_secret_markers_anywhere`, `worker_threads_capped`,
+  `startup_order_and_texts`), then a scan of that test output for secret
+  markers (`RDSECRET`, `eyJ`, `AGE-SECRET-KEY`, `_oauth2_proxy`; only the
+  line numbers are printed); the stack-depth test (`tests/stack.rs`: inputs
+  nested 10,000 deep and more on worker threads of the gate's stack size)
+  in the release profile and again with debug assertions; the toolchain
+  check `rust-toolchains-match.sh` and the gocompat copies check
+  `gocompat-copies.sh`; and the image, `mcp-gate/Dockerfile` built with
+  BuildKit and again with buildah (`--format docker`, which keeps the
+  `HEALTHCHECK`), each checked by `mcp-gate-image.sh` (user `10005:10005`,
+  entrypoint `["mcp-gate"]` with no command, `Env` exactly
+  `PATH=/usr/local/bin`, `HEALTHCHECK` `mcp-gate healthcheck`, only
+  `8080/tcp`, the volume `/data`, the layers exactly
+  `/usr/local/bin/mcp-gate` and `/data`) and `rust-image-check.sh` (nothing
+  setuid / setgid, the binary root-owned and not writable at run time, a
+  static ELF with a non-executable stack and full RELRO). Among the crate's
+  tests, `tests/authz.rs` covers the token rules (`token_matrix`;
+  `token_never_counts_certificates`), the refusal of an impersonated token
+  (`impersonated_token_refused`) and the population check before the
+  sign-in rule (`population_before_sign_in_rule`). Access-log lines are
+  written after the response, so a test reads the log through
+  `gate_env`'s `lines()`, which waits until no request is still being
+  handled and then flushes the log (5 s each at most), or directly once the
+  gate has stopped or drained.
+- **`mcp-gate-fuzz`** (CI job `mcp-gate-fuzz`): the pinned nightly and
+  cargo-fuzz, each of the twenty cargo-fuzz targets of `mcp-gate/fuzz` for
+  30 s from its seeds (`fuzz/seeds/<target>/`, from `fuzz/make_seeds.py`,
+  never grown in place): the gate file, the credentials file and user
+  attributes, age identities and armored ciphertexts, JWS, JWKS and JWT
+  claims, whole HTTP requests, hosts and targets, JSON-RPC messages,
+  canonical arguments, tool-policy patterns, sign-in rules, list cursors,
+  SSE streams and upstream messages, the Hub's answers, the log port's
+  query and the access log reader. A crash fails the job and uploads its
+  input as `mcp-gate-fuzz-crashes`; a crash input goes to
+  `fuzz/regressions/<target>/` with its fix, and `tests/fuzz_regressions.rs`
+  replays the seeds and regressions in every `cargo test`.
+- **The fixed vectors** (`mcp-gate/tests/vectors/`) are expectations, never
+  regenerated, so an intended behaviour change edits them on purpose:
+    - `oracle/`: what the Go gate was recorded doing, per component (the
+      token checks, the JWKS and JWS, age, the gate files, canonical
+      arguments, tool policy, rate limits, the access log, the Hub API,
+      the Portcullis proxy, the MCP SDK's wire, client and server);
+    - `contract/` (the §15.4 gate files) and `signin_vectors.json` (the
+      sign-in rules): byte copies of the Hub's, checked in unit-tests
+      ([above](#unit-tests-no-containers));
+    - `shared/`: the canonical-JSON and access-log wire vectors, core's,
+      copied by the Hub;
+    - `accepted/`: the accepted cases (below);
+    - `cctv/`: the C2SP age test kit.
+- **`tests/diff_fixed.rs`** replays `mcp-gate/tests/vectors/diff_fixed.json`,
+  the export of the differential harness's last green run (CI run
+  53096209121: 99 scenarios, 546 steps), pinned by its run id, scenario and
+  step counts, sha256 and the names of the 21 scenarios the replay skips.
+  It runs the export's secret scan, replays every start-up scenario through
+  the real binary (exit code, stderr and stdout), and replays every serving
+  scenario in-process against fakes that answer from the recording: the
+  answers, the access-log lines, stderr and every request the gate sent a
+  fake must come back byte for byte. Values too large for the export are
+  kept as sha256 and length: the fakes' large answers are rebuilt from the
+  harness's generator and accepted only on that sha256, and the gate's own
+  large answers are compared by it. Skipped, by name: the mcpclient flows,
+  the g28 disk-full group, the parallel steps, and eight scenarios whose
+  fakes' timing the recording doesn't hold (`SKIP_SCENARIOS`, each with its
+  reason). CI's `mcp-gate-rust` sets `MCP_GATE_DIFF_REQUIRE=1`, so a missing
+  export fails.
+- **The accepted cases.** The port's proof bar (bar B): every allow is
+  equal to the Go gate's byte for byte (answers, SSE event sequences, the
+  requests to companions, the Hub and Keycloak, access-log lines, state).
+  A difference is allowed only on the deny side — both refuse and only the
+  status, the text, the JSON-RPC code or the `deny:<reason>` differs, with
+  the same side effects — or where Rust refuses what Go allowed or
+  crashed on (the reviewed exceptions R1–R7, R9, R10 and R12–R16). Each is
+  pinned in `mcp-gate/tests/vectors/accepted/` (one file per pin, some with
+  several cases, each listed in its `README.md` with its class, Go's outcome, Rust's and the test that
+  replays it) and named in PORTING.md "Deny-side classes" and "Reviewed
+  exceptions". Among them: a handler panic answers 500 (Go aborted the
+  connection) and a failing random source 503 (Go's process died); a forged, tampered or foreign list
+  cursor is refused (`deny:cursor`); a result with no room in the memory
+  pool is `deny:result_budget`; a reader that stalls an answer for 60 s
+  is cut (`deny:write_timeout`); too many tools for the tools cache is
+  `deny:tools_cache`; a request whose checked fields hide a key differing
+  only in letter case, or repeat one, is refused 400 (R5, R10); an
+  `https://` JWKS or Hub URL, a listen host name and a non-UTF-8
+  environment value refuse to start (R1–R3), and `GODEBUG` is ignored
+  (R4).
+- **The differential harness and the fuzz differential** ran until the Go
+  gate was deleted (plan Task 26). The harness (`tests/mcp_gate_diff/`,
+  jobs `mcp-gate-diff-images`, `mcp-gate-diff`, `mcp-gate-diff-perf` and
+  `mcp-gate-diff-merge`) ran both images side by side on the same
+  scenarios, fakes and fixtures. Its compare step (`compare.py`) compared
+  each step's record as bytes — the answer, the SSE events, the backend
+  requests, the access-log lines and stderr —, normalising the `Date`
+  header and log timestamps, a `Content-Length` that matches the compared
+  body, the random ids (numbered per field in order of appearance, so a
+  swap is a difference), Rust's cursor envelope (compared by its inner
+  bytes), the log's `time` and `duration_ms` (as a class) and each side's
+  own addresses and paths in stderr. Where Go's order is a race, records
+  were compared as multisets: an aggregate fan-out's upstream calls and
+  lines, the background listen (`subscriptions/listen` or the standalone
+  GET), parallel steps, and a run of adjacent `list_changed` events.
+  Rust's warning about dropped aggregate names, which quotes a name outside
+  the tool alphabet (class E10), was turned back into Go's raw form before
+  the comparison.
+  Any difference on an allow, or a backend request Go never sent, failed
+  the run; a deny-side difference passed only through its pin in
+  `accepted/`, matched to the pin's content; a pinned case Rust now
+  allowed failed too. `mcp-gate-fuzz` fed the seeds, the regressions and
+  the run's grown corpus to the Go oracle and the Rust gate
+  (`mcp-gate-fuzz-diff.sh`, `tests/fuzz_diff.rs`): Rust's outcome had to be
+  one of Go's or a recorded class. What they proved stays pinned in the
+  vectors and the replayed export.
 
 ### `build-and-test` (whole stack)
 
@@ -2280,7 +2416,7 @@ bash tests/test_cli.sh
 bash tests/test_shell_libs.sh
 (cd enroll && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 (cd wg && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
-(cd mcp-gate && go vet ./... && go test -race ./...)
+(cd mcp-gate && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 shellcheck -S warning portcullis scripts/lib/*.sh tests/*.sh tests/e2e/*.sh
 # compose validity without Docker containers:
 PORTCULLIS_ROOT=/tmp/x ./portcullis init --env-only --non-interactive --domain ci.example.org --dns-provider none
@@ -2763,7 +2899,7 @@ runs on GitHub.
     `TestPeopleListenerHasNoAppRoutes` checks that the people listener registers only the allowlisted routes (for example the directory routes, the caller-only routes of [contract §5.1](../guides/integration-contracts.md#51-people-subdomain-new), `GET /api/session`, the `/vpn/api/` fallback and the export at `/`), with no app/policy/drift/compose/settings/Docker route, and that the people and VPN exports share no page with the Hub's beyond the shared files. Tests also cover the JSON `405` / `404` under `/api/` and `/vpn/api/`, that the Hub hands out no `#…` link (`TestNoHashLinksEmitted`), and that every `#…` link the Hub used to hand out resolves through `ui/packages/routes/legacy.json` to a built page (the frozen list `legacy-emitted.json`). `TestOldPagesGone` checks that the old UI's pages and assets are gone on both listeners (an old asset such as `/static/…` is the export's `404` page, `/signin` and `/impersonation/stop` the export's `308`, an old confirmation link the `303` to the export's page), `TestHubUIEnvIgnored` (`cmd/hub`) that `HUB_UI` is never read, whatever its value, and `TestPagesMetaNoReferrer` (`ui/`) that every HTML file of the three embedded exports, as the handler serves it, starts its `<head>` with the no-referrer meta and has no other referrer meta (skipped without a build unless `PORTCULLIS_UI_REQUIRE=1`). The `ui` package's handler tests cover the export's answers: the `404` page for an unknown path whatever the method, `405` with `Allow` for a file, the CSP and `X-Frame-Options: DENY` on every page.
     **The UI** is tested in `ui/` with Vitest (components, pages, the route table, the build scripts) and in `ui/e2e` with Playwright (above).
     **Signing in as someone else** is tested in `internal/hub/impersonation*_test.go` (the start rules and refusal texts, the published file, stop, expiry, the apps opened and the person's notice), `internal/httpapi/impersonation_test.go` and `middleware_test.go` (the routes and the read-only rule), the `ui/` tests (the banner, the Stop page, the person page's dialog and the Settings switch) and `internal/signinhistory/impersonation_test.go` (the history entries).
-    **AI support** is tested per package: `internal/aigate` decodes and re-encodes the shared §15.4 vector byte for byte (the same files as mcp-gate's `internal/config/testdata/`); the gate files (populations, clients, fail-closed rebuilds), the credential store (`TestHubHoldsNoAgeIdentity`: no Hub code can decrypt), mint and revoke (single flight, exit 3, leavers, `app_oauth` records), the switches, the confirmations, the Keycloak AI clients against the `kctest` realm, and the Portcullis MCP: every tool's twin both ways (`TestAdminToolsSameAsHTTP`, `TestPeopleToolParity`), no secret argument name (`TestNoSecretArgNames`), no token echoed by any tool (`TestTokenNotEchoed`), the per-call classes. `TestLiveAIObjects` runs the AI client checks against a real Keycloak when `PORTCULLIS_KEYCLOAK_LIVE_URL` and `PORTCULLIS_KEYCLOAK_LIVE_WIPE=portcullis` are set (not in CI; it wipes realm `portcullis`).
+    **AI support** is tested per package: `internal/aigate` decodes and re-encodes the shared §15.4 vector byte for byte (the same files as mcp-gate's `tests/vectors/contract/`); the gate files (populations, clients, fail-closed rebuilds), the credential store (`TestHubHoldsNoAgeIdentity`: no Hub code can decrypt), mint and revoke (single flight, exit 3, leavers, `app_oauth` records), the switches, the confirmations, the Keycloak AI clients against the `kctest` realm, and the Portcullis MCP: every tool's twin both ways (`TestAdminToolsSameAsHTTP`, `TestPeopleToolParity`), no secret argument name (`TestNoSecretArgNames`), no token echoed by any tool (`TestTokenNotEchoed`), the per-call classes. `TestLiveAIObjects` runs the AI client checks against a real Keycloak when `PORTCULLIS_KEYCLOAK_LIVE_URL` and `PORTCULLIS_KEYCLOAK_LIVE_WIPE=portcullis` are set (not in CI; it wipes realm `portcullis`).
     **Docs copies.** The Hub ships some pages of this site as MCP resources (`portcullis://docs/<name>`), committed under `internal/mcpdocs/` (`internal/mcpdocs/sync.sh`: `integration-contracts.md`, `hub.md`, `auth-policies.md`, `groups.md`, `backups.md`, `file-sharing.md`, `ai.md`, `servers.md`, `connect-your-ai.md`, `ssh-access.md`, `high-availability.md`). After changing one of them here, run `PORTCULLIS_DOCS_DIR=<docs checkout> go generate ./internal/mcpdocs` in the Hub and commit; `TestDocsCopiesInSync` fails on drift when `PORTCULLIS_DOCS_DIR` is set (CI doesn't set it). A new page goes into both `sync.sh` and `docsPages` in `internal/mcpdocs/mcpdocs_test.go`.
     The harness also serves AI fixtures (the Hub listener has its own fake fresh-auth verifier at `/harness/authorize`, signing in as root, for the admin confirmation page): an app with token and identity-header companions, an `app_oauth` app, a fake connections store and access log, and the people MCP switched off for one user (no card).
     The settings code is tested per package: the template settings validator, the setting types (parsing, rendering, resolution), the delivery engine (data files, claims, headers, hooks, reload, debounce, stale runs), person-entered values (uniqueness, population, purges, the refused-save limit) and the settings API (admins only, secrets never returned).
