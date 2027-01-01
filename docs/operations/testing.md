@@ -2607,7 +2607,14 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   its runner: `e2e-ha-k3d`'s or the sites job's steps, plus a CPU / memory
   sampler whose peaks go into the step summary) → `ec2-stop` (`always()`:
   every instance of the run terminated by its tags, its runner registrations
-  removed).
+  removed: a backstop, since the instances normally end themselves).
+- **Self-teardown:** once its runner is up, `ec2-start` sets an on-demand
+  instance's shutdown behaviour to terminate (a one-time spot instance always
+  terminates). `bootstrap.sh` sets an `EXIT` trap on the setup script that runs
+  the single-job runner, so the instance powers off, and so terminates, as soon
+  as its job is over. Teardown doesn't wait for `ec2-stop` to get a
+  GitHub-hosted slot. On 2026-12-31, run 52989884767's `ec2-stop` sat queued
+  for over an hour behind the account's 20-job cap while the instance ran on.
 - **The instance:** the pinned Ubuntu 26.04 AMI (`EC2_RUNNER_AMI` in
   `ci.yml`, from Canonical's SSM parameter; `.github/ci/ec2-runner/ami.sh`
   says when a newer one exists), IMDSv2 only with hop limit 1 (containers
@@ -2625,7 +2632,7 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   are masked (`reboot.target`, `ctrl-alt-del.target`, `kexec.target`; the
   deadline is a power-off), and unattended-upgrades is stopped and masked
   with automatic reboots off. Then it runs `shutdown -h +240` (a runner nobody tears down
-  powers off within 4 hours), then installs what the HA k3d jobs use from GitHub's image
+  powers off, and so terminates, within 4 hours, above the leg's 180-minute timeout), then installs what the HA k3d jobs use from GitHub's image
   (Docker + buildx + compose, git, jq, yq at its pin, Python, the NSS tools)
   and the `runner` user.
 - **The reaper:** `.github/workflows/ec2-reaper.yml`, hourly (and by hand),
@@ -2640,7 +2647,8 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   and the default VPC, with the tag, IMDSv2 required (hop limit ≤ 1), no
   instance profile, an instance type from the allowlist (the `ec2_type`
   choices); tags only at launch; terminate and console output only on
-  tagged instances. `portcullis-ci-reaper` (`AWS_CI_REAPER_ROLE_ARN`)
+  tagged instances, and on them one attribute change (`ModifyInstanceAttribute`
+  with shutdown behaviour = terminate, nothing else). `portcullis-ci-reaper` (`AWS_CI_REAPER_ROLE_ARN`)
   trusts the reaper's schedule on `main` and its dispatch: describe and
   terminate tagged instances only. Neither trusts a `pull_request` or a
   fork. The role ARNs and the runner network (`EC2_RUNNER_NETWORK`) are
