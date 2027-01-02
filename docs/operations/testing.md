@@ -17,13 +17,17 @@ tests and signs its image.
 Runs on pushes to `main`, on pull requests, and as a reusable workflow (`workflow_call`) from `release.yml`. Secrets are not configured in
 the workflow: `./portcullis init --env-only` generates them into `.env`,
 exactly as on a real install. Every step drives the stack through
-`./portcullis`.
+`./portcullis`. The workflow's environment sets `PORTCULLIS_CORE_IMAGES=local`:
+every job builds core's own images from the commit under test instead of
+pulling the published ones ([Core images](hardening.md#core-images-signed-and-pulled-by-digest)).
+The host-care VMs get it in their `.env`.
 
 ### `unit-tests` (no containers)
 
 - **shellcheck** of `portcullis`, `scripts/lib/*.sh`, `tests/*.sh` and `vault/entrypoint.sh`.
 - **ci.yml size.** `tests/lint_ci_size.sh` keeps `ci.yml` under 450,000 bytes (GitHub refuses a workflow over 500 KB with a startup failure and no jobs); long step scripts live in `.github/ci/*.sh`, which shellcheck and the image greps cover too.
 - **CLI help.** Every command listed by `./portcullis help` must print a `Usage: portcullis <cmd>` line for `--help`.
+- **Core images from ghcr.io** (`.github/ci/core-image-verify.sh proof`, the CLI's own `scripts/lib/core_images.sh` and its pinned cosign). Each core image's `edge` from `main` must resolve and verify with `images.yml`'s identity on `main`. It must be refused with a wrong identity (`release.yml@refs/tags/v0.0.0`) and with a tree annotation it wasn't signed with. One verified digest is pulled by digest. Each image whose `tree-<hash>` tag for the commit under test is published must pass the CLI's whole `core_image_resolve` (an unpublished tree, such as a PR's changed directory, is a notice). `images.yml` uses the script's `tree` mode to decide a build and to check each push after signing, and `release.yml` uses its `release` mode. `tests/test_shell_libs.sh` covers the logic against fake curl / cosign / docker / podman: the tag choice (git tree, `VERSION`, a dirty directory, neither), a wrong identity, a wrong tree, an unpublished tag, the pinned download, registry mode on Docker, Podman and Kubernetes. In none of these cases is anything built or started.
 - **`tests/test_cli.sh`.** Argument parsing, dispatch and `init --env-only`, with a stub `docker`. Also:
     - `init --env-only` generates `FORWARD_AUTH_REDIS_PASSWORD` and `FORWARD_AUTH_EXT_REDIS_PASSWORD` (40 `[A-Za-z0-9]`, different), both core secrets (never shared with the Hub) and rotatable (`upgrade` generates them); `init`, `up` and `upgrade` run the session store's restart check before `docker compose up`
     - `keycloak configure` against a stub admin API: the realm PUT carries brute force and an empty `acr.loa.map`, the forward-auth client loses `default.acr.values`, the two-factor `webauthn-register` is disabled, the AMR check walks `portcullis-universal`, the X.509 settings go onto the `portcullis-x509` execution; it never writes the Hub's AI clients or `mcp:*` scopes

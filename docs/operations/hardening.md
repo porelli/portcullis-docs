@@ -336,6 +336,38 @@ CI fails if any of these is missing.
   root filesystem, one bind mount of the folder. See
   [Shared folders and the fixer helper](#shared-folders-and-the-fixer-helper)
 
+## Core images: signed and pulled by digest
+
+Core's own images (group-gate, enroll, domains with the dns-tool and
+mail-cert, mcp-gate, wg, pyhelper, hostcare) are built in CI, not on the
+server (user ruling 2027-01-02). Docker, Podman and Kubernetes take them
+from `ghcr.io/porelli/portcullis-<image>` like this:
+
+| Step | What happens |
+|------|--------------|
+| Tag | A git checkout uses `tree-<git tree hash of the image's directory at HEAD>`, the image of exactly its own sources. Uncommitted or untracked files in that directory are refused. A release tarball (`VERSION`) uses `X.Y.Z`. Neither: refused |
+| Digest | The tag is resolved through ghcr.io's registry API. The anonymous pull token goes on a file descriptor (`-H @<(…)`), never argv |
+| Signature | `cosign verify` of that digest: keyless, issuer `https://token.actions.githubusercontent.com`, identity `https://github.com/porelli/portcullis/.github/workflows/images.yml@refs/heads/main` plus the signed annotation `portcullis.tree=<hash>` (so a tree tag moved to another signed build, a rollback, is refused), or `…/release.yml@refs/tags/vX.Y.Z` for a release. cosign also checks that the signed claim names this repository and digest |
+| Pull | That digest is pulled and tagged as compose's image name (`portcullis-<image>`; hostcare `portcullis-hostcare:local`), so the verified content is what runs. Kubernetes deploys the digest itself |
+| Compose | `up -d --no-build`, Docker included: compose can never build a core image in place of a missing one |
+
+**cosign** is a release binary pinned by sha256 (amd64, arm64), like k3s. It
+is downloaded once into `<root>/.cache/cosign` (0700) and hashed again before
+each run. A mismatch is deleted and never run, and there is no cosign on any
+other OS. Sigstore's trust root (Fulcio, Rekor) is the public-good instance,
+reached through its TUF repository and cached in `<root>/.cache/sigstore`.
+That is the trust keyless signing already relies on; no secret is involved.
+
+**Fail closed.** No network, a tag that isn't published, a signature that
+doesn't verify or no cosign stops the command, naming the image. Nothing is
+ever built as a fallback. `PORTCULLIS_CORE_IMAGES=local` is the only way to
+build from the checkout (development, CI), and any other value is refused.
+On Kubernetes, `PORTCULLIS_KUBE_IMAGES=local` does the same.
+
+The Hub and Keycloak images (`HUB_IMAGE`, `KEYCLOAK_IMAGE`) are not checked
+this way yet. A release pins them by digest
+([Upgrading](upgrading.md#hub-image)).
+
 ## Secrets the containers read
 
 The CLI keeps these **operator-owned** with the container's group, so the
@@ -2805,7 +2837,7 @@ no overlap with the proxy or auth subnets, and equal to the existing
 
 ### Container hardening
 
-- **Image.** Built locally from core's `domains/`, uid/gid 10004, `no-new-privileges`
+- **Image.** Core's `portcullis-domains` (from `domains/`, pulled by verified digest: [Core images](#core-images-signed-and-pulled-by-digest)), uid/gid 10004, `no-new-privileges`
 - **Root filesystem.** Read-write (Go runtime, lego's cache)
 - **Volumes.** `domains_data` read-write; `secrets/domains/` read-only (age key,
   API secret group 10001, endpoint certs group 10004/0); `secrets/domains/relax/`

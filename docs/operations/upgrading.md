@@ -24,17 +24,19 @@ up first.
    raft snapshot, `pg_dump`, the LLDAP/Hub/ACME volumes, `.env`, `certs/` and
    `secrets/`. It goes to `backups/<timestamp>/`. Skip this with
    `--skip-backup`.
-4. **Pulls images.** Core images are pinned by digest in `docker-compose.yml`,
-   so the pull only changes something when the pins changed in the commit you
-   pulled. The Hub image comes from `HUB_IMAGE` and the Keycloak image from
-   `KEYCLOAK_IMAGE` (see below).
+4. **Pulls images.** Third-party images are pinned by digest in
+   `docker-compose.yml`, so the pull only changes something when the pins
+   changed in the commit you pulled. Core's own images are those of the
+   commit you pulled ([below](#cores-own-images)). The Hub image comes from
+   `HUB_IMAGE` and the Keycloak image from `KEYCLOAK_IMAGE` (see below).
 5. **Re-runs the setup steps.**
     - `vault init`: unseal, enroll AppRole and policy.
     - `pki setup`: rewrites the `client-cert` role, so a changed
       `CLIENT_CERT_TTL` applies to new certificates, and refreshes the Keycloak
       truststore and CRL settings. An existing CA is never replaced.
     - Rebuilds `certs/ca-bundle.crt`.
-6. **Restarts the stack** with `docker compose up -d --build` and waits for
+6. **Restarts the stack**: core's own images pulled by digest after their
+   signature verifies, then `docker compose up -d --no-build`; it waits for
    Vault, PostgreSQL, LLDAP and Keycloak to be healthy. Traefik, forward-auth
    and Keycloak are restarted if the CA chain or truststore changed.
 7. **Re-applies the identity config.** It runs `keycloak configure` (realm
@@ -109,6 +111,8 @@ How the five repositories are versioned is defined in
   profile, so a core commit fully determines which Traefik, Vault, LLDAP,
   oauth2-proxy, PostgreSQL, socket-proxy and monitoring versions run. The Hub
   and Keycloak images are the exception on core `main` (`edge`, below).
+  Core's own images are those of the checkout, verified before they run
+  ([Core's own images](#cores-own-images)).
   Dependabot proposes updates weekly; CI fails on anything unpinned.
 - **Templates.** The Hub tracks the default branch of each template source;
   it pulls updates at every start, during `./portcullis upgrade` and with
@@ -182,6 +186,38 @@ cosign verify ghcr.io/porelli/portcullis-hub:1.2.3 \
   --certificate-identity-regexp '^https://github.com/porelli/portcullis-hub/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 docker buildx imagetools inspect ghcr.io/porelli/portcullis-hub:1.2.3   # top-level Digest:
+```
+
+### Core's own images
+
+group-gate, enroll, domains, mcp-gate, wg, pyhelper and hostcare are never
+compiled on the server. `up` / `upgrade` pull the ones built from the code you
+checked out:
+
+- **A git checkout** (core `main`): `ghcr.io/porelli/portcullis-<image>:tree-<hash>`,
+  where `<hash>` is the git tree of that image's directory at `HEAD`. It is
+  the image built from exactly those sources, even if `main` has moved on.
+  `images.yml` publishes a tree a few minutes after it reaches `main`: an
+  `upgrade` right after a `git pull` that changed an image may have to wait.
+- **A release tarball** (has a `VERSION` file): `:X.Y.Z`.
+
+Each tag is resolved to a digest. The digest's signature is verified with a
+pinned cosign: the identity is core's `images.yml` on `main` (with the
+signed tree), or `release.yml` at the release tag. Only then is the image
+pulled, by that digest. If a tag doesn't resolve or a signature doesn't
+verify, the command stops and nothing is built instead. A checkout with
+uncommitted changes in an image's directory is refused. Set
+`PORTCULLIS_CORE_IMAGES=local` to build from your checkout instead, as in
+development.
+
+To check an image by hand the way the CLI does:
+
+```bash
+tree=$(git rev-parse HEAD:group-gate)
+cosign verify ghcr.io/porelli/portcullis-group-gate:tree-$tree \
+  --certificate-identity https://github.com/porelli/portcullis/.github/workflows/images.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  -a portcullis.tree=$tree
 ```
 
 ### Keycloak image
