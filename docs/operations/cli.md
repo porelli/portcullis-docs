@@ -284,6 +284,18 @@ portcullis upgrade [--skip-backup] [--yes]
 
 Updates a running installation after `git pull`:
 
+0. **With [host care](#host-care) on** (Docker or rootless Podman), before
+   anything else: builds the checkout's `hostcare` program, checks it
+   supports this server and, when it (or one of its units) differs from the
+   installed one, installs it as root (directly, `sudo -n`, an interactive
+   `sudo`, else the root commands printed and exit 1 with nothing changed).
+   A host-care run that is going is never stopped: host care's timer and
+   request path are stopped, the upgrade waits for the run, at most an hour,
+   then installs the program and starts them again. Past the hour, on an
+   interrupt or a state it can't read, it keeps the old program, starts them
+   again and exits 1 ("… run ./portcullis upgrade again"). Host care's
+   settings and `config.json` are kept: no option goes back to its default.
+   With host care off nothing is built or created.
 1. Generates any missing `HUB_PROXY_SECRET`, `FORWARD_AUTH_*` (incl. the session-store passwords `FORWARD_AUTH_REDIS_PASSWORD` / `FORWARD_AUTH_EXT_REDIS_PASSWORD`), `LLDAP_JWT_SECRET` or `BACKUP_PASSWORD`. Other secrets must already be in `.env`.
 2. Creates a local backup (`portcullis backup`: Vault snapshot, `pg_dump`, volumes, `.env`, `certs/`, `secrets/`).
 3. Pulls images.
@@ -1415,7 +1427,10 @@ portcullis worker upgrade
 ```
 
 Pulls the agent's images (`AGENT_IMAGE`) and restarts it; the folder-root
-binds and the host facts the agent reads are written again. The Hub never
+binds and the host facts the agent reads are written again. With host care
+on, it first puts the checkout's `hostcare` program in place, as
+[`upgrade`](#upgrade) does on a primary (step 0), keeping host care's
+settings; a refusal there names `./portcullis worker upgrade`. The Hub never
 upgrades an agent remotely; it accepts an agent of its own minor version or
 one behind (doctor `server_agent_outdated`), and refuses lifecycle calls to
 any other (`server_agent_incompatible`).
@@ -1735,7 +1750,10 @@ Turns host care on for this host. It needs systemd and a
 
 On a single server, primary or worker, the options set this server's
 settings; an option you leave out gets its default, also when you run
-`enable` again. A later change in the Hub replaces them. `enable` builds the
+`enable` again. A later change in the Hub replaces them. To move host care to
+a new checkout's program you don't need `enable` again:
+[`upgrade`](#upgrade) (and [`worker upgrade`](#worker-upgrade)) replace it
+and keep the settings. `enable` builds the
 `hostcare` program from the checkout, records and changes the package
 manager's configuration ([What enable changes](host-care.md#what-enable-changes)),
 runs host care once, enables the units, and on a single server or primary
@@ -1818,8 +1836,10 @@ host, exit 2.
 Prints the Host block: mode, window and grace, pending and held updates, the
 reboot (scheduled, postponed with the reason, or held), every kernel error
 group and every check that isn't ok. A report more than 2 h old is marked
-stale. While host care is off it is one line saying so. On the Kubernetes
-install host it shows every node, this one first.
+stale. An installed program older than (or different from) the checkout's
+is a problem line naming `./portcullis upgrade` (`./portcullis worker
+upgrade` on a worker). While host care is off it is one line saying so. On
+the Kubernetes install host it shows every node, this one first.
 
 [`status`](#status) shows the same block, with at most 5 kernel groups. Host
 care's findings never change the exit code of `./portcullis status`.

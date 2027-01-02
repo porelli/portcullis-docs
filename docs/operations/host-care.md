@@ -31,6 +31,13 @@ It needs systemd and one of these distributions: Debian 12 or 13, Ubuntu
 24.04 or 26.04, Fedora 44 or 45, or RHEL, AlmaLinux or Rocky Linux 9 or 10.
 Anything else is refused with nothing installed.
 
+The root program follows the checkout: on a single server, primary or
+worker, [`./portcullis upgrade`](cli.md#upgrade) (on a worker
+[`worker upgrade`](cli.md#worker-upgrade)) installs the new checkout's build
+while host care is on, waiting for a run that is going, and keeps the
+settings ([Upgrading](upgrading.md)). On Kubernetes `nodeagent`'s upgrade
+replaces it.
+
 ## Settings
 
 | Setting | Default | Meaning |

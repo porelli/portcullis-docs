@@ -70,14 +70,22 @@ Apps enabled in the Hub are separate compose projects. `upgrade` does not
 restart them. The Hub reconciles them on start and reports anything that is
 not running as [drift](hub.md#drift-detection).
 
-**Host care.** On a single server, primary or worker, `upgrade` doesn't
-replace the installed [host care](host-care.md) program
-(`/usr/local/lib/portcullis/hostcare`): it keeps running the build its last
-`./portcullis host enable` made. Running `host enable` again builds and
-installs the checkout's one; pass your current options, since options you
-leave out go back to their defaults. On Kubernetes, `up` replaces the
-install host's copy, and each `nodeagent` upgrade replaces its node's copy,
-only where host care is on.
+**Host care.** While [host care](host-care.md) is on, `upgrade` on a single
+server or primary, and [`worker upgrade`](cli.md#worker-upgrade) on a
+worker, first replace the installed program
+(`/usr/local/lib/portcullis/hostcare`) with the checkout's build. They build
+it, check it supports this server, and install it as root the way
+`host enable` does (directly, with `sudo`, or by printing the root commands
+and exiting 1 with nothing changed). Host care's settings and configuration
+are kept as they are, so you don't need `host enable` again. A host-care run
+that is going is never interrupted: the upgrade waits for it, at most an
+hour. Past that, on an interrupt, or if it can't read the units' state, it
+keeps the old program, restarts host care's timer, and exits 1 before
+anything else changed: run the upgrade again later. When the build is
+already installed this step does nothing; with host care off it does
+nothing at all. On Kubernetes, `up` replaces the install host's copy, and
+each `nodeagent` upgrade replaces its node's copy, only where host care is
+on.
 
 ## Backups and rollback
 
