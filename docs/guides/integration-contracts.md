@@ -8613,7 +8613,7 @@ Every path is absolute. Every file `hostcare` writes is written to a temporary n
 
 Then it decodes strictly (below). A refused file is treated as missing.
 
-**Reading any §21 document.** These rules apply to every reader of every §21 document (`hostcare`, the Hub, the agent, nodeagent, nodeadm, `./portcullis`). Decoding is strict: unknown, duplicate, missing or null keys and trailing data are refused. JSON whitespace (space, tab, `\n`, `\r`) after the document's value is insignificant and accepted; it counts toward the size cap. Trailing data is any non-whitespace byte after the value. Every reader also applies these value rules:
+**Reading any §21 document.** These rules apply to every reader of every §21 document (`hostcare`, the Hub, the agent, nodeagent, nodeadm, `./portcullis`). Decoding is strict, with §21.18's compatibility rules: a key the reader doesn't know is ignored, except in a closed object (config's `operator`) and when the document's `crit` names it; duplicate keys (at any depth, inside ignored values too), missing or null known keys and trailing data are refused. JSON whitespace (space, tab, `\n`, `\r`) after the document's value is insignificant and accepted; it counts toward the size cap. Trailing data is any non-whitespace byte after the value. Every reader also applies these value rules:
 
 - **Text.** A document is valid UTF-8. An invalid byte sequence, or a `\u` escape that is a lone surrogate (a high surrogate not followed by a low one, or a low one on its own), is refused as `bad_utf8`.
 - **Times.** Every time field ("RFC 3339 UTC" in §21) is exactly `YYYY-MM-DDTHH:MM:SSZ`: an uppercase `T` and `Z`, no fraction, no offset, seconds `00`–`59` and a valid calendar date. Anything else is `bad_time`.
@@ -8622,7 +8622,7 @@ Then it decodes strictly (below). A refused file is treated as missing.
 - **Numbers.** `checks[].value` is a finite JSON number (a fraction or an exponent is fine) or `null`.
 - **Clock checks.** They are not `bad_time`: `future` is a request's `at` or a running-ops `written_at` more than 5 min ahead, and `stale` a running-ops `written_at` older than 10 min. Each reader applies them at its own clock when it reads: `hostcare` at each run, the agent on its `PUT`, and nodeadm on its `PUT` and again when it answers.
 
-**Reader error ids.** A document that isn't JSON at all, or isn't a JSON object, fails as `bad_json` (the same id in `hostcare`, the Hub's reader and nodeadm). A document that doesn't parse otherwise fails with `bad_utf8`, `unknown_key`, `duplicate_key`, `missing_key`, `null_key`, `trailing_data`, `too_large` or `bad_version`. Every malformed time, in every document, fails as `bad_time`, and the clock checks as `future` or `stale`. A status value fault fails as `bad_<leaf key>` (shared leaf names share an id, e.g. `bad_kind`, `bad_state`), and the `checks` list as `bad_check_set`. A status's `settings.effective` fails with the settings ids of §21.3. When a document has several faults, the check order in the vectors README (core `hostcare/testdata/contract/README.md`) says which id wins. The vectors in core `hostcare/testdata/contract/` hold the full list.
+**Reader error ids.** A document that isn't JSON at all, or isn't a JSON object, fails as `bad_json` (the same id in `hostcare`, the Hub's reader and nodeadm). A document that doesn't parse otherwise fails with `bad_utf8`, `unknown_key` (an unknown key in a closed object only, §21.18), `duplicate_key`, `missing_key`, `null_key`, `trailing_data`, `too_large` or `bad_version`. A `crit` list that isn't well formed fails as `bad_crit`, and one that names a key the reader doesn't know as `unknown_critical` (§21.18). Every malformed time, in every document, fails as `bad_time`, and the clock checks as `future` or `stale`. A status value fault fails as `bad_<leaf key>` (shared leaf names share an id, e.g. `bad_kind`, `bad_state`), and the `checks` list as `bad_check_set`. A status's `settings.effective` fails with the settings ids of §21.3. When a document has several faults, the check order in the vectors README (core `hostcare/testdata/contract/README.md`) says which id wins. The vectors in core `hostcare/testdata/contract/<doc>/v1/` hold the full list.
 
 **Refusing a document over the API.** The agent (§17.4) and nodeadm (§20.2) answer an invalid §21 document with `400` `{"error": "<text>", "kind": "<reader id>"}`. A body over the document's cap is one of them: `400` with `kind` `too_large`, never `413`.
 
@@ -8817,12 +8817,16 @@ Cap: **64 KiB** (all carriers; nodeadm's body cap). Pretty-printing is not used.
 | `reboot.hold` | `null` \| `{"since", "why" ≤ 200}` |
 | `reboot.last` | `null` \| `{"at", "by": "hostcare" \| "other" (readers accept `other`; `hostcare` never writes it), "result": "pending" \| "healthy" \| "unhealthy", "detail" ≤ 200}` |
 | `reboot.request` | `null` \| `{"id", "kind", "state": "accepted" \| "done" \| "refused" \| "expired", "text" ≤ 200}` |
-| `checks[]` | exactly these ids, each once, in this order: `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`, `failed_units`, `os_eol`, `reboot_pending`, `updates_tool`; `severity` ∈ `ok` `note` `warning` `critical`; `text` ≤ 200; `value` number or `null` |
+| `checks[]` | these ids are required, each exactly once: `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`, `failed_units`, `os_eol`, `reboot_pending`, `updates_tool` (`hostcare` writes them in this order). A reader also accepts, in any place, a check id it doesn't know (§21.18: a token `^[a-z][a-z0-9_-]{0,63}$`, shown as it came); any other list is `bad_check_set`. `severity` ∈ `ok` `note` `warning` `critical` (an unknown token reads as a warning, §21.18); `text` ≤ 200; `value` number or `null` |
 | `kernel.groups` | ≤ 50 (newest `last_at` kept; the count of dropped groups in `dropped`); `category` ∈ `io_error` `fs_readonly` `oom_kill` `machine_check` `segfault`; `subject` ≤ 64; `container_id` 64 hex or `null`; `sample` ≤ 200 characters, printable ASCII (0x20–0x7E) plus `…` (U+2026, the redaction mark) only, every hex run of 8+ digits (with or without `0x`) replaced by `…` (no kernel addresses); `severity` is read with the checks' set (`ok` included), and `hostcare` writes only `note`, `warning` and `critical` (the table below) |
 | `fixes[]` | at most one entry per id `old_kernels`, `package_cache`; `result` ∈ `ok` `failed` `skipped`; `detail` ≤ 200 or `null`. A failed safe fix shows only here (and in the journal): it never fails the check `run` or changes the run's exit code, and is tried again 24 h later |
 | `maintenance` | non-null if and only if `carrier` is `kubernetes` (`bad_maintenance`): `{"state": "none" \| "wanted" \| "granted" \| "refused", "until": …\|null, "why" ≤ 200\|null}` |
 
-A fault fails as `bad_<leaf key>` (§21.1), except in `settings.effective` (§21.3's ids) and the `checks` list's ids, set and order (`bad_check_set`). The two cross-field rules are `os.next_step` against `eol_state` and `maintenance` against `carrier`; readers check no other (`sign_in_down`, for one, is the writer's rule only).
+A fault fails as `bad_<leaf key>` (§21.1), except in `settings.effective` (§21.3's ids) and the `checks` list's ids and set (`bad_check_set`).
+
+**Informational values (§21.18 rule 4).** `carrier`, `settings.effective` (`mode`, `updates`), `reboot.last.result` and `maintenance.state` decide what a reader does: a value it doesn't know is refused (`bad_<key>`). Every other enum of the table is informational: `os.family`, `os.eol_state`, `settings.source`, `settings.refused.why`, `updates.tool`, `updates.auto_last_result`, `reboot.reasons`, `reboot.scheduled.kind`, `reboot.postponed.reason`, `reboot.last.by`, `reboot.request.kind` and `state`, the checks' `id` and `severity`, `kernel.groups` `category` and `severity`, and `fixes` `id` and `result`. A reader keeps a value of those it doesn't know, when it is a token (`^[a-z][a-z0-9_-]{0,63}$`), raw: shown as it came and never as a good value (an unknown severity counts as a warning, `2` in the metrics, §21.10). Any other value is still `bad_<key>`. `reboot.reasons` holds no value twice, the known ones in the table's order, an unknown one anywhere; `fixes` holds no id twice (`bad_fixes`).
+
+The two cross-field rules are `os.next_step` against `eol_state` and `maintenance` against `carrier`; readers check no other (`sign_in_down`, for one, is the writer's rule only).
 
 **Times that may be `null`.** `reboot.since`, `updates.checked_at`, `updates.auto_last_run_at`, `reboot.scheduled.announced_at` and `reboot.postponed.until` may each be `null`; readers take every one of them as nullable. `written_at`, `kernel.since` and every other time in the document are never `null`.
 
@@ -9201,3 +9205,30 @@ Each is written in full in its own section, marked **NEW (host care)**:
 - **§20.2:** nodeadm's internal `/v1/hostcare…` routes (settings, off, requests, running ops), the public `/node/v1/hostcare…` and `/node/hostcare-{arch}` routes, and the `portcullis-node` router's six new paths (fifteen in all).
 - **§20.3:** `hostcare_sha256` in the join code, `join.sh`'s staged binary and its `--hostcare` option, `nodeagent hostcare enable` (`--binary-file`, `--config-stdin`), `nodeagent hostcare disable` and `nodeagent hostcare state`, the node states, off orders, and nodeagent's upgrade.
 - **§20.4:** the two hostcare sums in `POST /v1/agent/upgrade`.
+
+### 21.18 Compatibility
+
+**NEW (host care packaging).** One server, or one cluster, can run readers and writers of different versions (a packaged `hostcare` next to an older or newer Hub, agent, nodeagent, nodeadm or CLI). So the §21 documents (config, settings, request, running ops, maintenance, status, prior, state) change only in ways an older reader survives, and every reader follows these rules.
+
+1. **`v` is a major.** Within a major a document changes only by adding: a new key, or a new value of an informational field (rule 4). Anything else is a new major, which an older reader refuses (`bad_version`).
+2. **Unknown keys are ignored.** A key the reader doesn't know, at any depth, is skipped with its value: the value is parsed (and checked for duplicate keys, rule 5) but no value rule applies to it. A missing or null key is a fault only for keys the reader knows.
+3. **Closed objects** still refuse an unknown key (`unknown_key`): config's `operator` (§21.2), because a key there could change whom root runs `./portcullis` as, and hostcare's reboot marker in `state.json` (§21.8). hostcare still reads `state.json` closed as a whole.
+4. **Enums.** A field that decides access, a reboot, a maintenance grant or a package action refuses a value it doesn't know, with its `bad_<key>`: a request's `kind` (§21.4), the settings' `mode` and `updates` (§21.3, and a status's `settings.effective`), the maintenance file's `state` (§21.7) and a status's `maintenance.state`, a status's `carrier` and `reboot.last.result`, config's `carrier` and `runtime` (§21.2), and `prior.json`'s `family` (§21.9). Every other enum is informational (the list is in §21.6): a value the reader doesn't know that is a token, `^[a-z][a-z0-9_-]{0,63}$`, is kept raw, shown as unknown and never as ok (an unknown severity counts as a warning); any other value is `bad_<key>`. A status's `checks` list must hold every required id once; a new check id can appear anywhere (else `bad_check_set`).
+5. **Still strict:** duplicate keys (at any depth, inside ignored values too), UTF-8, nulls, trailing data, times, integer bounds, the size caps, and the `O_NOFOLLOW`, owner and mode checks of §21.1. An unknown key is never a way around them.
+
+**`crit`.** A writer that adds a key an older reader must not ignore lists it in the document's top-level `crit`:
+
+```json
+{"v": 1, "crit": ["reboot.hold_until"], …}
+```
+
+- `crit` is optional. When present it is a list of 1–32 distinct names; each name is 1–8 keys joined by `.`, each key `^[a-z][a-z0-9_]{0,63}$`. Anything else, `null` included, is `bad_crit`.
+- Each name is a path from the document's top level, through objects, lists and nullable values (`ops.key`, `kernel.groups.sample`). A reader that doesn't know a name's key refuses the whole document as `unknown_critical`. A name needn't be present in the document.
+- `crit` is checked right after `v` and before every value check (the check order in the vectors README, step 4a). A reader treats a refused input file as missing (§21.1): report only or postpone, never a reboot.
+- No writer sets `crit` yet; every reader checks it.
+
+**Reader ids** added by this section: `bad_crit` and `unknown_critical`; `unknown_key` is now only a closed object's.
+
+**Vectors.** The shared vectors live per document and per major, `hostcare/testdata/contract/<doc>/v<N>/` in core (byte copies in nodeadm's `testdata/hostcare/` and the Hub's `internal/hostcare/testdata/contract/`, held equal by `.github/ci/hostcare-vectors-match.sh`). A released major's files are frozen: the v1 cases stay byte for byte as first released, and `<doc>/v1/compat_vectors.json` adds this section's cases (unknown keys, `crit`, closed objects, enums), with `supersedes` naming the released cases whose expected outcome this section changed (the vectors README says how a reader runs them).
+
+**Not covered here.** nodeadm's API envelopes (§20.2: `{"settings": …}`, `{"on": …}`, `{}`) aren't §21 documents and stay closed.

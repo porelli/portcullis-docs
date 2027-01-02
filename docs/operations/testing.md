@@ -2260,8 +2260,10 @@ runs:
 ### Host care shared vectors
 
 The host care documents have one set of test vectors and two metrics
-reference files, in core's `hostcare/testdata/contract/`. nodeadm and the Hub
-hold byte copies. The `unit-tests` step **Shared host-care vectors match the
+reference files, in core's `hostcare/testdata/contract/`, per document and
+per major (`<doc>/v1/`: the released cases, frozen, and `compat_vectors.json`,
+contract §21.18's compatibility cases). nodeadm and the Hub hold byte copies
+of the whole tree. The `unit-tests` step **Shared host-care vectors match the
 Hub and nodeadm** (`.github/ci/hostcare-vectors-match.sh`) compares nodeadm's
 copies always, and the Hub's from the same-named Hub branch, else Hub `main`.
 A difference fails the step. The `unit-tests` step **e2e-hostcare-vm's
