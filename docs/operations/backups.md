@@ -488,7 +488,12 @@ are read and written:
 - **Vault**: the raft snapshot through a port-forward to the voter that
   says it leads (every voter is asked; in HA there are three), 5 tries 15 s
   apart, so a backup taken while a lost node's election settles still gets
-  one.
+  one. A restore starts `vault-0` alone, force-restores the snapshot through
+  a port-forward to it, then restarts it with the backup's unseal key. Each
+  wait for the active Vault (60 s before the snapshot, 120 s after the
+  restart) opens the port-forward again whenever it is gone: `kubectl
+  port-forward` exits at the first connection a pod refuses, as the new
+  pod does until Vault listens.
 - **Postgres** (CloudNativePG's `portcullis-pg`): `pg_dump` and
   `pg_restore` by `exec` in the primary. Keycloak's database is
   `postgres.dump`; **LLDAP runs on Postgres here**, so its database is
