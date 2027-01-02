@@ -40,6 +40,11 @@ Anything else is refused with nothing installed.
 | Grace | 14 days | 1 to 90 days. How long a pending reboot waits in mode `C`, or before mode `B` warns |
 | Updates | security only | Security updates only, or all updates |
 
+The defaults apply to the first `./portcullis host enable`. Running `enable`
+again on a server where host care is on keeps its settings and changes only the
+options you give, on a single server, primary, worker and Kubernetes install
+host alike ([`host enable`](cli.md#host-enable)).
+
 | Mode | When a pending reboot happens |
 |------|-------------------------------|
 | `A` | In the first window at least 24 h after it is announced |

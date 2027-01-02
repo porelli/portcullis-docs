@@ -1734,8 +1734,12 @@ Turns host care on for this host. It needs systemd and a
 | `--all-updates` | | Install all updates |
 
 On a single server, primary or worker, the options set this server's
-settings; an option you leave out gets its default, also when you run
-`enable` again. A later change in the Hub replaces them. `enable` builds the
+settings. The first `enable` gives an option you leave out its default. Run
+`enable` again while host care is on and it keeps the stored settings (the
+ones host care last applied) and changes only the options you give, so
+`./portcullis host enable --grace 7` changes the grace period alone. When
+the stored settings can't be read or aren't valid, it changes nothing and
+says so. A later change in the Hub replaces them. `enable` builds the
 `hostcare` program from the checkout, records and changes the package
 manager's configuration ([What enable changes](host-care.md#what-enable-changes)),
 runs host care once, enables the units, and on a single server or primary
