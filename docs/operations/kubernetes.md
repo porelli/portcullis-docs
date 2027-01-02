@@ -246,8 +246,9 @@ the service's name, and nothing is deployed. There is never a fallback to a
 floating tag. With `PORTCULLIS_KUBE_IMAGES=registry` (the default) every
 image is resolved to a digest before anything is deployed, and the release
 runs by digest. Core's own images (`group-gate`, `enroll`, `domains`,
-`mcp-gate`, `wg`) come from `ghcr.io/porelli/portcullis-<service>`, because
-k3s has no image builder. With `local` (CI and development) the CLI builds
+`mcp-gate`, `wg`, `pyhelper`) come from `ghcr.io/porelli/portcullis-<service>`
+as on Docker: this checkout's tag, its cosign signature verified before it is
+deployed ([Core images](hardening.md#core-images-signed-and-pulled-by-digest)). With `local` (CI and development) the CLI builds
 them from the checkout with `docker build`, or `podman build --format
 docker`, and imports them into k3s's containerd.
 

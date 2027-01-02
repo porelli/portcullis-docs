@@ -9,7 +9,7 @@ command: `./portcullis init`.
     To run everything as one unprivileged account instead, use rootless Podman 5.4 or later with the Docker CLI and compose plugin: see [Rootless Podman](../operations/rootless-podman.md).
 - `openssl`, `jq` and `curl` on the host (the CLI checks for them)
 - **A domain you control**, with DNS hosted at a provider Traefik's ACME client (lego) supports: Cloudflare, Porkbun, Route53, DigitalOcean, Hetzner, ... (see [DNS Configuration](dns.md))
-- **A server** with ports 80 and 443 reachable (VPS, home server, or local machine). `init`, `up` and `upgrade` build group-gate (Rust) on the host: the first build pulls the Rust builder image (about 1 GB) and the crates from crates.io, and the compile takes minutes of CPU and about 1–2 GB of RAM (Docker / Podman; on Kubernetes the image comes from the registry unless `PORTCULLIS_KUBE_IMAGES=local`). The build cache grows with each source change. A 1 vCPU / 1 GB server hasn't been measured.
+- **A server** with ports 80 and 443 reachable (VPS, home server, or local machine). Nothing is compiled on the server: `init`, `up` and `upgrade` pull core's own images (group-gate, enroll, domains, mcp-gate, wg, pyhelper; hostcare with `host enable`) from `ghcr.io/porelli`, each by digest after its signature is checked ([Core images](../operations/hardening.md#core-images-signed-and-pulled-by-digest)). The first run also downloads the pinned cosign (about 150 MB, kept in `.cache/`). A 1 vCPU / 1 GB server hasn't been measured.
 - **A YubiKey** (or another FIDO2 key) for WebAuthn. `ykman` is only needed for YubiKey certificates (PIV)
 
 ## Before you start: DNS
@@ -103,8 +103,10 @@ All options are in the [CLI Reference](../operations/cli.md#init).
    token and unseal key go to `secrets/` (see the warning below), and the
    enroll service gets a least-privilege AppRole. Vault unseals itself on
    every start from then on.
-4. **Starts the core stack** (`docker compose up -d --build`) and waits for
-   Vault, PostgreSQL, LLDAP and Keycloak to be healthy.
+4. **Starts the core stack.** It pulls core's own images for this checkout,
+   each by digest once its cosign signature verifies (any failure stops init:
+   nothing is built instead), runs `docker compose up -d --no-build` and
+   waits for Vault, PostgreSQL, LLDAP and Keycloak to be healthy.
 5. **Creates the internal certificate authority** in Vault: the root and two
    intermediate CAs, for YubiKey certificates and browser certificates,
    Keycloak's truststore, and a self-signed wildcard server cert for local
@@ -140,6 +142,7 @@ image pull), fix it and run `./portcullis init` again.
 | `ACME_STAGING` | `false` | `true` uses Let's Encrypt staging (untrusted certs, no rate limits). Apply with `./portcullis config apply && ./portcullis up` |
 | `CLIENT_CERT_TTL` | `720h` | Longest lifetime of a YubiKey or browser certificate (30 days) |
 | `HUB_PROXY_SECRET` | generated | Shared secret Traefik adds to every request to the Hub. The Hub refuses to start without it (at least 32 characters) |
+| `PORTCULLIS_CORE_IMAGES` | unset (= `registry`) | `registry`: core's own images are pulled for this checkout and cosign-verified. `local`: they are built from the checkout instead (development and CI; a checkout with local changes in an image's directory needs it). Any other value is refused. See [Core images](../operations/hardening.md#core-images-signed-and-pulled-by-digest) |
 | `HUB_IMAGE` | `ghcr.io/porelli/portcullis-hub:edge` on core `main` | Hub image. `edge` is the latest build of the Hub's `main`; a core release pins a released tag by digest. If you override it, use a released tag with its digest, e.g. `ghcr.io/porelli/portcullis-hub:1.2.3@sha256:…` (see [Upgrading & Releases](../operations/upgrading.md#hub-image)) |
 | `KEYCLOAK_IMAGE` | `ghcr.io/porelli/portcullis-keycloak:edge` on core `main` | Keycloak image (the official Keycloak plus the sign-in extension). Same rules as `HUB_IMAGE`: `edge` is the latest build of its `main`; pin a released tag with its digest if you override it |
 | `BACKUP_PASSWORD` | generated | restic repository password for `./portcullis backup --offsite`. Keep an offline copy; never rotate it |

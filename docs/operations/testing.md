@@ -17,13 +17,17 @@ tests and signs its image.
 Runs on pushes to `main`, on pull requests, and as a reusable workflow (`workflow_call`) from `release.yml`. Secrets are not configured in
 the workflow: `./portcullis init --env-only` generates them into `.env`,
 exactly as on a real install. Every step drives the stack through
-`./portcullis`.
+`./portcullis`. The workflow's environment sets `PORTCULLIS_CORE_IMAGES=local`:
+every job builds core's own images from the commit under test instead of
+pulling the published ones ([Core images](hardening.md#core-images-signed-and-pulled-by-digest)).
+The host-care VMs get it in their `.env`.
 
 ### `unit-tests` (no containers)
 
 - **shellcheck** of `portcullis`, `scripts/lib/*.sh`, `tests/*.sh` and `vault/entrypoint.sh`.
 - **ci.yml size.** `tests/lint_ci_size.sh` keeps `ci.yml` under 450,000 bytes (GitHub refuses a workflow over 500 KB with a startup failure and no jobs); long step scripts live in `.github/ci/*.sh`, which shellcheck and the image greps cover too.
 - **CLI help.** Every command listed by `./portcullis help` must print a `Usage: portcullis <cmd>` line for `--help`.
+- **Core images from ghcr.io** (`.github/ci/core-image-verify.sh proof`, the CLI's own `scripts/lib/core_images.sh` and its pinned cosign). Each core image's `edge` from `main` must resolve and verify with `images.yml`'s identity on `main`. It must be refused with a wrong identity (`release.yml@refs/tags/v0.0.0`) and with a tree annotation it wasn't signed with. One verified digest is pulled by digest. Each image whose `tree-<hash>` tag for the commit under test is published must pass the CLI's whole `core_image_resolve` (an unpublished tree, such as a PR's changed directory, is a notice). `images.yml` uses the script's `tree` mode to decide a build and to check each push after signing, its `missing` mode hourly, and `release.yml` uses its `release` mode. `tests/test_shell_libs.sh` covers the logic against fake curl / cosign / docker / podman: the tag choice (git tree, `VERSION` + `COMMIT`, a dirty directory, neither), a wrong identity, a wrong tree, another image's signature, a release of another commit, an unpublished tag, cosign's minimal environment, the pinned download, registry mode on Docker, Podman and Kubernetes (another core tag or digest refused), the one-shots, pyhelper and host care's extraction through the verified digest, and `.env` keys that try to switch the checks off (ignored). `tests/test_cli.sh` holds `env_load`'s allowlist against every key `init` and the commands write. In none of these cases is anything built or started.
 - **`tests/test_cli.sh`.** Argument parsing, dispatch and `init --env-only`, with a stub `docker`. Also:
     - `init --env-only` generates `FORWARD_AUTH_REDIS_PASSWORD` and `FORWARD_AUTH_EXT_REDIS_PASSWORD` (40 `[A-Za-z0-9]`, different), both core secrets (never shared with the Hub) and rotatable (`upgrade` generates them); `init`, `up` and `upgrade` run the session store's restart check before `docker compose up`
     - `keycloak configure` against a stub admin API: the realm PUT carries brute force and an empty `acr.loa.map`, the forward-auth client loses `default.acr.values`, the two-factor `webauthn-register` is disabled, the AMR check walks `portcullis-universal`, the X.509 settings go onto the `portcullis-x509` execution; it never writes the Hub's AI clients or `mcp:*` scopes
@@ -1648,6 +1652,23 @@ build-summary / build-record uploads are off (`DOCKER_BUILD_SUMMARY`,
 artifact service once kept a finished `e2e-settings` job retrying them for
 over 30 minutes.
 
+### `e2e-core-registry` (core images pulled, not built)
+
+Every other job sets `PORTCULLIS_CORE_IMAGES=local` and builds core's images
+from the commit under test. This one (`.github/ci/e2e-core-registry.sh`,
+Docker) runs them the way a server does. It makes a throwaway commit of the
+checkout whose core image directories are `origin/main`'s, so the
+`tree-<hash>` tags the CLI asks for are `main`'s, and waits up to 40 minutes
+for each to be published and verified (`images.yml` publishes a merge's
+trees while CI runs). Then `./portcullis init` runs in registry mode under a
+`docker` shim that logs every call: nothing may be built, every core
+container must run the verified digest's image, `./portcullis backup` gets
+pyhelper the same way, and a second `./portcullis up` builds nothing either.
+While `main` predates registry mode, its tree tags don't exist and the job
+checks the refusal instead: `init` fails naming the unpublished tag, nothing
+is built and no core container starts (a warning). Podman isn't covered
+live: it runs the same pull / tag code, unit-tested for both engines.
+
 ### `e2e-podman` (rootless Podman)
 
 The whole stack under rootless Podman on `ubuntu-26.04`, with the runner user
@@ -2436,7 +2457,8 @@ Runs on `v*` tags:
     - The `KEYCLOAK_IMAGE` default is `ghcr.io/porelli/portcullis-keycloak:D.E.F@sha256:…` in the same way (a published portcullis-keycloak release whose tag still resolves to that digest).
     - The `AGENT_IMAGE` default (`docker-compose.worker.yml`) and the `RELAY_IMAGE` default (`docker-compose.yml`) are `ghcr.io/porelli/portcullis-agent:A.B.C@sha256:…` and `ghcr.io/porelli/portcullis-relay:A.B.C@sha256:…`, the same Hub release's version and digests ([Multiple servers](servers.md)).
 2. **`ci`** runs the full `ci.yml` on the tagged commit.
-3. **`release`** builds a reproducible `portcullis-X.Y.Z.tar.gz` (the checkout without `.git`, plus `VERSION`) and its `.sha256`. It then creates the GitHub release with the changelog section, the pinned Hub and Keycloak images and generated notes.
+3. **`core-images`** builds, pushes and signs six core images (group-gate, enroll, domains, mcp-gate, wg, pyhelper) at `X.Y.Z` (`-a portcullis.image=<image> -a portcullis.version=X.Y.Z`), then checks each with `.github/ci/core-image-verify.sh release <image> X.Y.Z <commit>` (the CLI's check, the tagged commit pinned). The seventh, `portcullis-hostcare:X.Y.Z`, is published only by the `hostcare` job: it adds the same two annotations next to its `portcullis.tree` / `portcullis.hostcare.version` ones and runs the same check after its push.
+4. **`release`** checks the tag's commit is the run's, then builds a reproducible `portcullis-X.Y.Z.tar.gz` (the checkout without `.git`, plus `VERSION` and `COMMIT`) and its `.sha256`. It then creates the GitHub release with the changelog section, the pinned Hub and Keycloak images and generated notes.
 
 See [Upgrading & Releases](upgrading.md#core-releases).
 

@@ -66,8 +66,10 @@ root-only `prior.json`. Then it installs what is missing and changes:
 | RHEL family (dnf4) | Installs `dnf-automatic` and `dnf-plugins-core` if missing, rewrites `/etc/dnf/automatic.conf` (apply updates, never reboot, runtime packages excluded) and enables `dnf-automatic.timer` |
 | Fedora (dnf5) | Installs `dnf5-plugin-automatic` and `dnf5-plugins` if missing, writes `/etc/dnf/automatic.conf.d/zz-portcullis-hostcare.conf` with the same settings and enables `dnf5-automatic.timer` |
 
-On a single server, primary or worker it also builds the root-owned `hostcare`
-program from the checkout and installs four systemd units
+On a single server, primary or worker it also installs the root-owned
+`hostcare` program, taken from core's signed `portcullis-hostcare` image for
+this checkout ([Core images](hardening.md#core-images-signed-and-pulled-by-digest);
+built from the checkout with `PORTCULLIS_CORE_IMAGES=local`), and installs four systemd units
 (`portcullis-host.timer`, `portcullis-host.service`,
 `portcullis-host-request.path` and `portcullis-host-boot.service`). A single
 server or primary then recreates the Hub with host care's folder. Kubernetes

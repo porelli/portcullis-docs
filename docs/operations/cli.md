@@ -228,11 +228,17 @@ portcullis up
 
 Starts or updates the core stack. It checks `.env` and the `portcullis-proxy`
 network settings, creates the bind-mount sources, and rebuilds
-`certs/ca-bundle.crt`. Then it runs `docker compose up -d --build` and waits
-for vault, postgres, lldap and keycloak to be healthy. Vault unseals itself on
-start. Under Podman it builds core's local images with `podman build` first
-and runs `docker compose up -d --no-build`, so nothing reaches the engine's
-build endpoint (the socket proxies deny it). Under Kubernetes it resolves
+`certs/ca-bundle.crt`. Then it pulls core's own images (group-gate, enroll,
+domains, mcp-gate, wg, pyhelper) for this checkout: each tag is resolved to a
+digest and the digest's cosign signature is verified before it is pulled
+([Core images](hardening.md#core-images-signed-and-pulled-by-digest)).
+A tag that doesn't resolve or a signature that doesn't verify stops `up`, and
+nothing is built instead. It then runs `docker compose up -d --no-build` and
+waits for vault, postgres, lldap and keycloak to be healthy. Vault unseals
+itself on start. With `PORTCULLIS_CORE_IMAGES=local` in `.env` (development,
+CI) core's images are built from the checkout first: `docker compose build`,
+or `podman build` under Podman, so nothing reaches the engine's build
+endpoint (the socket proxies deny it). Under Kubernetes it resolves
 every image to a digest, syncs `.env`, the secrets and the config files into
 Secrets and ConfigMaps, re-runs the cluster setup and the NetworkPolicy
 probe, runs `helm upgrade --install --wait` (up to 10 minutes) and then
@@ -288,7 +294,7 @@ Updates a running installation after `git pull`:
 2. Creates a local backup (`portcullis backup`: Vault snapshot, `pg_dump`, volumes, `.env`, `certs/`, `secrets/`).
 3. Pulls images.
 4. Re-runs the idempotent setup steps: `vault init`, `pki setup` (both CAs, the `client-cert` and `browser-cert` roles incl. `CLIENT_CERT_TTL`, Keycloak truststore) and the CA bundle.
-5. Runs `docker compose up -d --build` and waits for health.
+5. Pulls core's own images by digest after their signatures verify (or builds them with `PORTCULLIS_CORE_IMAGES=local`), runs `docker compose up -d --no-build` and waits for health.
 6. Restarts services whose bind-mounted config files changed (see [`up`](#up) for the list).
 7. Runs `keycloak configure` and `oidc register`.
 8. Pins the main domain's CAA to Traefik's ACME account, as [`up`](#up) does.
@@ -1739,8 +1745,10 @@ settings. The first `enable` gives an option you leave out its default. Run
 ones host care last applied) and changes only the options you give, so
 `./portcullis host enable --grace 7` changes the grace period alone. When
 the stored settings can't be read or aren't valid, it changes nothing and
-says so. A later change in the Hub replaces them. `enable` builds the
-`hostcare` program from the checkout, records and changes the package
+says so. A later change in the Hub replaces them. `enable` takes the
+`hostcare` program from core's `portcullis-hostcare` image for this checkout,
+pulled by digest once its cosign signature verifies (built from the checkout
+only with `PORTCULLIS_CORE_IMAGES=local`; [Core images](hardening.md#core-images-signed-and-pulled-by-digest)), records and changes the package
 manager's configuration ([What enable changes](host-care.md#what-enable-changes)),
 runs host care once, enables the units, and on a single server or primary
 recreates the Hub with host care's folder. It ends with "Host care is on:
