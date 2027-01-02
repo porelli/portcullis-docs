@@ -2750,9 +2750,20 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   that leg, as it did to a shard 40 minutes in on the first run) →
   `e2e-ha-k3d-ec2` (per leg on
   its runner: `e2e-ha-k3d`'s or the sites job's steps, plus a CPU / memory
-  sampler whose peaks go into the step summary) → `ec2-stop` (`always()`:
-  every instance of the run terminated by its tags, its runner registrations
-  removed: a backstop, since the instances normally end themselves).
+  sampler whose peaks go into the step summary) → `ec2-stop` (`always()`,
+  on GitHub's `ubuntu-latest`, after these three jobs only:
+  `.github/ci/ec2-runner/fleet.py stop` terminates every instance of the run
+  by its tags and removes its idle runner registrations through the API, a
+  registration already gone (404) counting as removed; a backstop, since the
+  instances normally end themselves).
+- **Re-running a job:** "Re-run failed jobs" doesn't re-run `ec2-plan` /
+  `ec2-start`, so attempt 2 still sees attempt 1's labels, whose runners are
+  gone. `e2e-ha-k3d-ec2`'s `runs-on` therefore takes a leg's label only when
+  it names this run and attempt (`-<run_id>-<run_attempt>-`), and otherwise
+  runs the leg on GitHub's `ubuntu-26.04` (where `e2e-ha-k3d` runs the same
+  scenarios on every push), instead of queueing up to 24 hours for a runner
+  that never comes. To run a leg on EC2 again, use "Re-run all jobs" or a new
+  dispatch.
 - **Self-teardown:** once its runner is up, `ec2-start` sets an on-demand
   instance's shutdown behaviour to terminate (a one-time spot instance always
   terminates). `bootstrap.sh` sets an `EXIT` trap on the setup script that runs
@@ -2808,6 +2819,100 @@ EC2 job's `if` starts with it, and the AWS roles trust nothing else.
   secrets `RUNNER_APP_ID` and `RUNNER_APP_PRIVATE_KEY`.
   `actions/create-github-app-token` (pinned) mints a one-hour installation
   token per job.
+
+### The heavy jobs on EC2 too (`runner: ec2-all`, temporary)
+
+A temporary route for GitHub's runner shortage (approved 2027-01-02).
+`gh workflow run ci.yml --ref <branch> -f runner=ec2-all -f ec2_market=spot
+[-f jobs="e2e-podman e2e-k3s e2e-servers e2e-servers-podman e2e-ha-k3d"]`
+runs everything `runner: ec2` runs (every `e2e-ha-k3d` shard and the sites
+leg) and also moves four heavy jobs onto EC2 runners of their own. Push and
+pull request runs never change: only a `workflow_dispatch` can pick
+`ec2-all`. A run costs about $1.6 on spot, measured; the HA legs are most of
+it.
+
+!!! warning "The launcher and the stop run on the builder, and that isn't proven yet"
+    `ec2-launch` and `ec2-all-stop` run on the builder's self-hosted runner
+    (`[self-hosted, linux, x64, pc-builder]`), so GitHub's queue can't hold
+    up the launch or the teardown. On GitHub's runners, the proof runs saw
+    the launcher wait 8–41 minutes in the queue and the stop 89 minutes. That
+    path is **unproven**: the builder's runner can't register while its token
+    (`/etc/pcci-runner/gh-pat`) is expired, and it answers 401. The proof
+    runs therefore used a temporary commit that put both jobs on
+    `ubuntu-latest`. Once the token is renewed, one dispatch proves the
+    builder path.
+
+- **What moves:**
+    - `e2e-podman`, `e2e-k3s`, `e2e-servers` and `e2e-servers-podman` move
+      (`fleet.MOVED`), each on a `c7i.2xlarge`. They are the jobs that run on
+      `ubuntu-26.04`, the AMI's release, and install their own tools.
+    - Every `ubuntu-24.04` / `ubuntu-latest` job stays on GitHub's runners:
+      e2e, e2e-instances, e2e-signin, e2e-settings, e2e-filesharing,
+      e2e-mail, e2e-fxa, e2e-ai, e2e-dbupgrade, e2e-ssh, e2e-vpn,
+      e2e-hostcare-local, build-and-test, e2e-folders and the unit and Rust
+      jobs. Several of them pin 24.04 packages, such as `smbclient` 4.19.5.
+    - `jobs-input` stays on GitHub too.
+    - The HA legs use `ec2_type`, as with `runner: ec2`.
+- **Jobs:** `ec2-launch` → the moved jobs and `e2e-ha-k3d-ec2` →
+  `ec2-all-stop`.
+    - **`ec2-launch`** runs `.github/ci/ec2-runner/fleet.py start`. It starts
+      every leg in parallel, the HA legs and one per moved job that `jobs`
+      selects.
+    - For each leg it gets a just-in-time config from the runner App's token
+      through the API. It runs `aws ec2 run-instances --cli-input-json` from
+      a 0600 file, so no subnet, security group or runner config is in any
+      argv. It tries spot first, then on-demand.
+    - Each instance is set to terminate when it shuts down, from launch.
+      `.github/ci/ec2-runner/bootstrap.sh` is sourced by a setup script in
+      its own systemd unit,
+      and `run.sh` runs as `runner` with the config in
+      `ACTIONS_RUNNER_INPUT_JITCONFIG`, never on a command line.
+    - A leg counts as up once its runner is online, within 15 minutes.
+      Otherwise it is reaped, deregistered and tried again on-demand.
+    - The launcher's outputs are the HA legs that came up (the matrix of
+      `e2e-ha-k3d-ec2`) and one runner label per moved job.
+    - **The moved jobs** keep their GitHub label for every case but this one:
+      `runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'ec2-all' && contains(needs.ec2-launch.outputs.<job>, format('-{0}-{1}-', github.run_id, github.run_attempt)) && needs.ec2-launch.outputs.<job> || 'ubuntu-26.04' }}`.
+      They `need` `ec2-launch` but run when it is skipped (push and pull
+      request runs) or failed: a job whose leg didn't come up runs on GitHub's
+      runner. None of them writes the Actions cache from EC2.
+    - **`ec2-all-stop`** (`always()`) runs after `ec2-launch` and every job
+      that may run on its runners. It runs `fleet.py stop`, which shares the
+      launcher's steps: every instance of the run is terminated by its tags,
+      and its idle registrations are removed. `runner: ec2`'s `ec2-stop` has
+      its own needs, so idle HA instances there aren't held up by moved jobs
+      queued on GitHub.
+- **Re-runs fall back to GitHub:** "Re-run failed jobs" doesn't re-run
+  `ec2-launch`, so attempt 2 still sees attempt 1's labels, whose runners are
+  gone. A moved job or an HA leg takes its EC2 label only when the label
+  names this run and attempt (`-<run_id>-<run_attempt>-`). Otherwise it runs
+  on `ubuntu-26.04`, where the same job runs on every push, instead of
+  queueing up to 24 hours on a label nobody serves. This was seen live: a
+  re-run leg's attempt 2 resolved to `ubuntu-26.04`, while attempt 1 had run
+  on its `pc-ec2-…` label. To put the jobs on EC2 again, use "Re-run all
+  jobs" or a new dispatch.
+- **Failures `fleet.py` rides out:**
+    - A failed poll is tried again until the leg's deadline. The polls are
+      the runner status and `describe-instances`; the failures are GitHub 5xx
+      or network errors, AWS throttling, and `InvalidInstanceID.NotFound`
+      right after `run-instances`.
+    - The just-in-time config request is retried three times on 5xx or 429.
+    - An AWS error is logged by its error code and operation only
+      (`AwsError`): the CLI's message can carry account, subnet or
+      security-group ids.
+- **The runner image:** `.github/ci/ec2-runner/bootstrap.sh` also installs
+  `crun`. With rootless
+  Podman and `runc`, the Docker CLI's `PidsLimit 0` becomes `pids.max 1`,
+  and e2e-podman's containers fail with "can't fork" (Podman #29826); GitHub's
+  image already uses `crun`. It also writes the marker
+  `/etc/portcullis-ci-runner`. `e2e-k3s-phases.sh`'s `throwaway` check reads
+  the marker, so Longhorn's node prerequisites are installed there as on
+  GitHub's runner.
+- **AWS:** nothing new. The `portcullis-ci-ec2` role, the network secret
+  `EC2_RUNNER_NETWORK` (masked, and checked by `fleet.py`), the tag
+  `portcullis-ci=runner` and the hourly reaper are those of `runner: ec2`.
+- **Tests:** `tests/test_ci_ec2.py` (class `EcAll`, and `FleetCalls` against
+  fake GitHub and AWS calls).
 
 ## Templates CI
 
