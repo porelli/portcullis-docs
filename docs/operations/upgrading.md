@@ -150,8 +150,9 @@ Then it publishes:
 
 - release notes: the changelog section, the pinned Hub and Keycloak images, and GitHub's
   generated notes
-- core's seven images at `X.Y.Z`, signed with the image name and version
-  and checked the way the CLI checks them
+- core's seven images at `X.Y.Z` (six from the `core-images` job,
+  `portcullis-hostcare` from the `hostcare` job with its packages), each signed
+  with the image name and version and checked the way the CLI checks them
 - `portcullis-X.Y.Z.tar.gz`: the checkout without `.git`, plus a `VERSION`
   file and a `COMMIT` file (the tagged commit, which the CLI pins when it
   verifies the images). The tarball is reproducible: sorted, numeric owner, commit time

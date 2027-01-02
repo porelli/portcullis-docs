@@ -2457,7 +2457,7 @@ Runs on `v*` tags:
     - The `KEYCLOAK_IMAGE` default is `ghcr.io/porelli/portcullis-keycloak:D.E.F@sha256:…` in the same way (a published portcullis-keycloak release whose tag still resolves to that digest).
     - The `AGENT_IMAGE` default (`docker-compose.worker.yml`) and the `RELAY_IMAGE` default (`docker-compose.yml`) are `ghcr.io/porelli/portcullis-agent:A.B.C@sha256:…` and `ghcr.io/porelli/portcullis-relay:A.B.C@sha256:…`, the same Hub release's version and digests ([Multiple servers](servers.md)).
 2. **`ci`** runs the full `ci.yml` on the tagged commit.
-3. **`core-images`** builds, pushes and signs the seven core images at `X.Y.Z` (`-a portcullis.image=<image> -a portcullis.version=X.Y.Z`), then checks each with `.github/ci/core-image-verify.sh release <image> X.Y.Z <commit>` (the CLI's check, the tagged commit pinned).
+3. **`core-images`** builds, pushes and signs six core images (group-gate, enroll, domains, mcp-gate, wg, pyhelper) at `X.Y.Z` (`-a portcullis.image=<image> -a portcullis.version=X.Y.Z`), then checks each with `.github/ci/core-image-verify.sh release <image> X.Y.Z <commit>` (the CLI's check, the tagged commit pinned). The seventh, `portcullis-hostcare:X.Y.Z`, is published only by the `hostcare` job: it adds the same two annotations next to its `portcullis.tree` / `portcullis.hostcare.version` ones and runs the same check after its push.
 4. **`release`** checks the tag's commit is the run's, then builds a reproducible `portcullis-X.Y.Z.tar.gz` (the checkout without `.git`, plus `VERSION` and `COMMIT`) and its `.sha256`. It then creates the GitHub release with the changelog section, the pinned Hub and Keycloak images and generated notes.
 
 See [Upgrading & Releases](upgrading.md#core-releases).
