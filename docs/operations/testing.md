@@ -1638,11 +1638,21 @@ gh workflow run ci.yml --ref <branch> -R porelli/portcullis -f jobs=build-and-te
 gh workflow run ci.yml --ref <branch> -R porelli/portcullis -f jobs="e2e-signin e2e-settings"
 ```
 
-**Timeouts.** Every job has `timeout-minutes` (about 1.5× its longest green
-run, at least 20: 20 for most, `e2e-signin` 40, `e2e-settings` 30), and so
-do the slow steps: image loads and local builds 15, the Hub / Keycloak image
-20, Playwright installs 10, artifact uploads 10, backup / restore steps 15.
-A step that runs out fails instead of hanging. The build-push action's
+**Timeouts.** Every job has `timeout-minutes`, at least 20. A job that
+pulls images is budgeted as the larger of 1.5× its longest green run and
+its longest green run + 12 min, rounded up to 5 min. The 12 min is one
+registry rate-limit episode that `pull-retry.sh` waits out (about 10.5 min
+of backoff, below). For example `e2e-settings` has 40 and `unit-tests` 40.
+The slow steps have their own limits: image loads, the template image
+pulls and local builds 15, the Hub / Keycloak image 20, Playwright
+installs 10, artifact uploads 10, backup / restore steps 15, and
+`e2e-settings`' scenarios 15. A step that runs out fails instead of
+hanging. Because it fails, the job's Collect logs and upload steps
+(`if: failure()`) still run. A job timeout would cancel them.
+`tests/test_ci_time_budget.py` (unit-tests) computes the retry window from
+`pull-retry.sh` and checks two things. Every step that pulls through it has
+a limit of at least 12 min. Every such job's limit is at least 5 min above
+that step's. The build-push action's
 build-summary / build-record uploads are off (`DOCKER_BUILD_SUMMARY`,
 `DOCKER_BUILD_RECORD_UPLOAD` false): nothing reads them, and a failing
 artifact service once kept a finished `e2e-settings` job retrying them for
