@@ -150,8 +150,11 @@ Then it publishes:
 
 - release notes: the changelog section, the pinned Hub and Keycloak images, and GitHub's
   generated notes
+- core's seven images at `X.Y.Z`, signed with the image name and version
+  and checked the way the CLI checks them
 - `portcullis-X.Y.Z.tar.gz`: the checkout without `.git`, plus a `VERSION`
-  file. The tarball is reproducible: sorted, numeric owner, commit time
+  file and a `COMMIT` file (the tagged commit, which the CLI pins when it
+  verifies the images). The tarball is reproducible: sorted, numeric owner, commit time
 - `portcullis-X.Y.Z.tar.gz.sha256`
 
 Install or upgrade from a release tarball:
@@ -199,11 +202,12 @@ checked out:
   the image built from exactly those sources, even if `main` has moved on.
   `images.yml` publishes a tree a few minutes after it reaches `main`: an
   `upgrade` right after a `git pull` that changed an image may have to wait.
-- **A release tarball** (has a `VERSION` file): `:X.Y.Z`.
+- **A release tarball** (has `VERSION` and `COMMIT` files): `:X.Y.Z`.
 
 Each tag is resolved to a digest. The digest's signature is verified with a
 pinned cosign: the identity is core's `images.yml` on `main` (with the
-signed tree), or `release.yml` at the release tag. Only then is the image
+signed tree and image name), or `release.yml` at the release tag (with the
+tagged commit, the image name and the version). Only then is the image
 pulled, by that digest. If a tag doesn't resolve or a signature doesn't
 verify, the command stops and nothing is built instead. A checkout with
 uncommitted changes in an image's directory is refused. Set
@@ -217,8 +221,13 @@ tree=$(git rev-parse HEAD:group-gate)
 cosign verify ghcr.io/porelli/portcullis-group-gate:tree-$tree \
   --certificate-identity https://github.com/porelli/portcullis/.github/workflows/images.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  -a portcullis.tree=$tree
+  -a portcullis.tree=$tree -a portcullis.image=group-gate
 ```
+
+For a release tarball `X.Y.Z`, use the identity
+`https://github.com/porelli/portcullis/.github/workflows/release.yml@refs/tags/vX.Y.Z`,
+`--certificate-github-workflow-sha "$(cat COMMIT)"` and
+`-a portcullis.image=group-gate -a portcullis.version=X.Y.Z`.
 
 ### Keycloak image
 
