@@ -1372,7 +1372,7 @@ uploads `e2e-folders-artifacts`: logs, API answers, the tree and
 - Removing a share: Archive removed through the save's `remove` — audited `settings.record_remove`, gone from testparm and unmounted, no file deleted.
 - No hash visible: `docker inspect`, container logs, `hub_data`, audit, ops, archives, `state.yaml`.
 
-Built like `e2e-settings` (same-named Hub and templates branches, else `main`). Ubuntu 24.04 runners, smbclient pinned at `2:4.19.5+dfsg-4ubuntu9*`. On failure: policy/attributes files, data files, container logs, screenshots, no traces (DOM snapshots would carry the password).
+Built like `e2e-settings` (same-named Hub and templates branches, else `main`). Ubuntu 24.04 runners, smbclient pinned at `2:4.19.5+dfsg-4ubuntu9*`. On failure (`.github/ci/e2e-filesharing-logs.sh`): policy/attributes files, data files, container logs, the Hub's metadata views, dockerd's and containerd's journal (`engine-journal.log`) and the kernel's messages (`dmesg.txt`) — the engine's side of a failed Hub call, such as a helper start the engine sat on —, screenshots, no traces (DOM snapshots would carry the password).
 
 ### `e2e-mail` (the mail server)
 
