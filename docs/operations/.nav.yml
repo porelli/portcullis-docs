@@ -9,6 +9,7 @@ nav:
   - SSH Access: ssh-access.md
   - Backups: backups.md
   - Database Upgrades: database-upgrades.md
+  - Host Care: host-care.md
   - Monitoring: monitoring.md
   - Security & Hardening: hardening.md
   - Groups & Access Control: groups.md

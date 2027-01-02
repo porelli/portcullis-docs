@@ -60,7 +60,7 @@ All images:
 | `vault_health` | blackbox → `http://vault:8200/v1/sys/health` | 200 only when initialised, unsealed and active |
 | `services`, `services_tcp` | blackbox → enroll, forward-auth, Hub, LLDAP (HTTP); Postgres, LLDAP LDAP (TCP) | Services without a metrics endpoint |
 | `wg` | `wg-metrics:9100` (file discovery `secrets/monitoring/prometheus/wg-targets.json`) | Only while the `wg` profile is on (an empty target list otherwise, so no `TargetDown`); over the internal network `portcullis-metrics-wg` (exactly `wg` and Prometheus). The [VPN](vpn.md) edge: `wg_edge_accepted_total{provider}`, `wg_edge_rejected_total{provider,reason}`, `wg_edge_closed_total{provider,reason}`, `wg_provider_stale{provider}`, `wg_role_up{role}`, `wg_people_peers` (configured built-in peers), `wg_mode_restricted`. Also from `wg` itself: `wg_panics_total{task}` (panics it caught and recovered from, by task; absent until the first one, and any value is a bug worth reporting with `wg`'s log), `wg_governor_bytes{role}`, `wg_governor_shared_bytes` and `wg_governor_refused_total{role}` (the [memory bounds](hardening.md#vpn-wg-the-edge-and-gateways); `role` is `link`, `people` or `edge`) and `wg_netstack_refused_total{reason="per_source"}` (absent until a refusal) |
-| `link` | `wg-metrics:9100` (the same target as `wg`, which drops these families) | Only while the `wg` profile is on. [Multiple servers](servers.md): link's own `wg_link_peer_handshake_age_seconds{server}`, `wg_link_peer_rx_bytes_total{server}`, `wg_link_peer_tx_bytes_total{server}` and `wg_link_connect_rejected_total{path,reason}`, plus every ready worker agent's `GET /v1/metrics`, fetched by `wg` over the tunnel with the `link.control` certificate and labelled `server="<id>"`: `portcullis_agent_info{version,runtime}`, `portcullis_agent_ready`, `portcullis_agent_link_handshake_age_seconds`, `portcullis_agent_disk_free_bytes` / `_disk_total_bytes` (the engine's data root), `portcullis_agent_data_free_bytes` / `_data_total_bytes` (the agent's data directory) and `portcullis_agent_container_unhealthy{app,service}` (`app` is the instance id) |
+| `link` | `wg-metrics:9100` (the same target as `wg`, which drops these families) | Only while the `wg` profile is on. [Multiple servers](servers.md): link's own `wg_link_peer_handshake_age_seconds{server}`, `wg_link_peer_rx_bytes_total{server}`, `wg_link_peer_tx_bytes_total{server}` and `wg_link_connect_rejected_total{path,reason}`, plus every ready worker agent's `GET /v1/metrics`, fetched by `wg` over the tunnel with the `link.control` certificate and labelled `server="<id>"`: `portcullis_agent_info{version,runtime}`, `portcullis_agent_ready`, `portcullis_agent_link_handshake_age_seconds`, `portcullis_agent_disk_free_bytes` / `_disk_total_bytes` (the engine's data root), `portcullis_agent_data_free_bytes` / `_data_total_bytes` (the agent's data directory) and `portcullis_agent_container_unhealthy{app,service}` (`app` is the instance id), and with [host care](#host-care-metrics) on there, `portcullis_host_*` |
 | `mail-provider`, `mail-provider-server` | The wired [mail provider](../setup/mail.md)'s metrics (`mail-provider-metrics:<port>`) and, when its `mail:` block has `server_metrics`, its mail server's own (`mail-provider-server-metrics:<port>` at the block's path), both with Basic auth `prometheus` and the password file `/mail-slot/metrics-secret`. File discovery `/mail-slot/mail-targets.json` (the `mail_slot` volume, written by the Hub on every wire, unwire and Hub start; labels `service="provider"` / `service="server"`) | `[]` with nothing wired (so no `TargetDown`), over the internal `portcullis-metrics-mail` network. The provider's: `portcullis_mail_check{check}` (1 ok, 0 not), `portcullis_mail_dkim_stage{domain,stage}`, `portcullis_mail_queue_messages`, `portcullis_mail_queue_deferred_ratio`. Core's own `portcullis_mail_cert_expiry_seconds` comes from `./portcullis mail rotate` / `mail cert` through the textfile exporter (`mail_cert.prom`, removed by `mail disable`). See [Mail operations](mail.md) |
 | `hub-usage` | `hub-metrics:9100` | The Hub's [usage history](#usage-history), over the internal network `portcullis-metrics-hub` (exactly the Hub and Prometheus) |
 | `tls` | blackbox → `auth.<domain>:443` | Goes through the host's published port, so it sees the certificate browsers see. Verified against the system roots |
@@ -84,6 +84,50 @@ The Vault metrics token is an orphan token without the default policy, with a
 10-year TTL. It lives in `secrets/monitoring/prometheus/vault-token`.
 `vault init` recreates it when less than a year is left (it raises the
 `token/` mount's max TTL to allow this).
+
+### Host care metrics
+
+[Host care](host-care.md) is optional, and Portcullis runs the same with it
+off. While it is off on a server, that server has no `portcullis_host_*`
+series. While it is on, the server's figures reach Prometheus by one of three
+paths, each labelled `server`:
+
+| Server | Source | Job | `server` label |
+|--------|--------|-----|----------------|
+| Single server or primary | `monitoring/textfile/host.prom`, written by each host care run | `portcullis` (textfile exporter) | `primary` |
+| [Worker](servers.md) | The agent's `GET /v1/metrics`, fetched by `wg` over the tunnel | `link` | the server id |
+| [Kubernetes](kubernetes.md) node | nodeadm's `:9105`, from each node's last report | `nodeadm` | the node name |
+
+The `link` job keeps `wg_link_.*`, `portcullis_agent_.*` and
+`portcullis_host_.*`, and drops any host series whose `server` label is empty
+or `primary`, so a worker can't pose as the primary. The `wg` job drops all of
+these (and any series that carries its own `server` label).
+
+Prometheus scrapes `nodeadm` only with
+[high availability](high-availability.md) on. On Kubernetes without it, node
+figures and their alerts don't reach Prometheus: use the Hub or
+[`./portcullis host status`](cli.md#host-status) there.
+
+| Metric | Labels | Value |
+|--------|--------|-------|
+| `portcullis_host_info` | `server`, `carrier` (`primary`, `worker`, `kubernetes`), `os` (id and version), `version` | 1 |
+| `portcullis_host_status_timestamp_seconds` | `server` | When the last report was written |
+| `portcullis_host_run_ok` | `server` | 1 when the last run's `run` check is ok |
+| `portcullis_host_updates_pending` | `server`, `kind` (`security`, `other`, `held`) | Count |
+| `portcullis_host_reboot_required` | `server` | 0 or 1 |
+| `portcullis_host_reboot_required_since_timestamp_seconds` | `server` | Since when; absent when no reboot is required |
+| `portcullis_host_reboot_mode` | `server`, `mode` | 1; absent without settings |
+| `portcullis_host_reboot_grace_seconds` | `server` | Grace period; absent without settings |
+| `portcullis_host_reboot_scheduled_timestamp_seconds` | `server`, `kind` (`auto`, `requested`) | When; absent when none is scheduled |
+| `portcullis_host_reboot_postponed` | `server`, `reason` | 1; absent when not postponed |
+| `portcullis_host_reboot_hold` | `server` | 0 or 1 |
+| `portcullis_host_check_severity` | `server`, `check` | 0 ok, 1 note, 2 warning, 3 critical |
+| `portcullis_host_kernel_error_last_timestamp_seconds` | `server`, `category`, `severity` | Newest kernel error of that category and severity |
+| `portcullis_host_os_eol_timestamp_seconds` | `server` | End of life of the distribution release; absent when unknown |
+
+`check` is one of `run`, `disk_root`, `disk_data`, `boot_space`, `time_sync`,
+`failed_units`, `os_eol`, `reboot_pending`, `updates_tool`. `category` is one
+of `io_error`, `fs_readonly`, `oom_kill`, `machine_check`, `segfault`.
 
 ### Front-door metrics (high availability)
 
@@ -169,6 +213,34 @@ The high-availability alerts are [below](#high-availability-alerts).
 
 Core CI runs `promtool test rules monitoring/prometheus/tests/alerts_test.yml`,
 which covers the main rules.
+
+### Host care alerts
+
+These fire only for servers with [host care](host-care.md) on, and only where
+Prometheus gets their [metrics](#host-care-metrics). Each names the server,
+and its description says on which server to act ("as root or with sudo on a
+worker"). Notes (severity 1) never alert.
+
+| Alert | Fires when | `for` | Severity | What to do |
+|-------|-----------|-------|----------|------------|
+| `PortcullisHostFilesystemReadOnly` | The kernel reported a filesystem error or read-only remount in the last 7 days | 0m | critical | Check the disk and the filesystem |
+| `PortcullisHostHardwareError` | The kernel reported a machine check (hardware error) in the last 7 days | 0m | critical | Check the hardware |
+| `PortcullisHostRebootSoon` | An automatic reboot is less than 24 h away | 0m | critical | Expect downtime. Mode `B` stops automatic reboots |
+| `PortcullisHostRebootPostponed` | A due reboot was postponed (label `reason`) | 0m | critical | Read the reason in [`./portcullis host status`](cli.md#host-status) or the Hub ([A reboot that is always postponed](host-care.md#a-reboot-that-is-always-postponed)) |
+| `PortcullisHostRebootHold` | A server came back unhealthy after a reboot; reboots are stopped | 0m | critical | Fix the cause, then [clear the hold](host-care.md#a-boot-loop-hold) on it |
+| `PortcullisHostBootSpaceLow` | `/boot` has less than 20 % or 100 MiB free | 15m | critical | Free space in `/boot` |
+| `PortcullisHostOSPastEndOfLife` | The distribution release is past its end of life | 1h | critical | Upgrade the distribution (host care does not) |
+| `PortcullisHostRebootOverdue` | Mode `B`, and a reboot has been pending longer than the grace period | 1h | warning | Ask for a reboot: [`./portcullis host reboot`](cli.md#host-reboot) |
+| `PortcullisHostDiskLow` | Less than 10 % free on `/` or on the engine's data disk | 15m | warning | Free space |
+| `PortcullisHostClockNotSynced` | The clock is not synchronised | 30m | warning | Fix time synchronisation |
+| `PortcullisHostFailedUnits` | A systemd unit has failed | 30m | warning | `systemctl --failed` on the server |
+| `PortcullisHostDiskErrors` | The kernel reported an I/O error in the last 24 h (one alert per server, whatever the severity) | 0m | warning | Check the disk; replace it if it is failing |
+| `PortcullisHostCareStale` | No new report for over 3 h | 15m | warning | Run [`./portcullis host status`](cli.md#host-status) and check that the hourly run works |
+| `PortcullisHostFilesystemErrorsRecorded` | A filesystem has errors recorded earlier (ext4's first-error record), seen in the last 7 days | 0m | warning | Check the filesystem at the next maintenance |
+
+`PortcullisHostCareStale` needs a last report to judge. A server that stops
+being scraped has no series, so this alert stays quiet. For a worker,
+`PortcullisServerDown` covers that.
 
 ## High availability alerts
 

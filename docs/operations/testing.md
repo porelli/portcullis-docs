@@ -6,7 +6,7 @@ tests and signs its image.
 
 | Repo | Workflow | Jobs |
 |------|----------|------|
-| core (`porelli/portcullis`) | `.github/workflows/ci.yml`, `release.yml` | `unit-tests`, `build-and-test`, `e2e`, `e2e-instances`, `e2e-signin`, `e2e-settings`, `e2e-folders`, `e2e-filesharing`, `e2e-mail`, `e2e-fxa`, `e2e-ai`, `e2e-podman`, `e2e-vpn`, `e2e-k3s`, `e2e-servers`, `e2e-servers-podman`, `e2e-ssh`; release: `preflight` → `ci` (reusable `ci.yml`) → `release` |
+| core (`porelli/portcullis`) | `.github/workflows/ci.yml`, `release.yml` | `unit-tests`, `build-and-test`, `e2e`, `e2e-instances`, `e2e-signin`, `e2e-settings`, `e2e-folders`, `e2e-filesharing`, `e2e-mail`, `e2e-fxa`, `e2e-ai`, `e2e-podman`, `e2e-vpn`, `e2e-k3s`, `e2e-servers`, `e2e-servers-podman`, `e2e-ssh`, `hostcare-rust`, `e2e-hostcare-local`, `e2e-hostcare-vm`; release: `preflight` → `ci` (reusable `ci.yml`) → `release` |
 | templates (`porelli/portcullis-templates`) | `lint.yml`, `test-apps.yml`, `docs-dispatch.yml` | `lint`; `gate` → `changes` → `fetch-core` (+ `app-images` on push to `main`) → `test`; `dispatch` |
 | Hub (`porelli/portcullis-hub`) | `build.yml` | `test`, `build` |
 | Keycloak image (`porelli/portcullis-keycloak`) | `build.yml` | `test`, `vectors`, `smoke`, `publish` |
@@ -2000,7 +2000,8 @@ dispatched on one branch run at the same time, and the same jobs dispatched
 again on the same branch and runner replace the older run (as a push to
 `main` or a pull request replaces its older run). `e2e-ha-vm` also has a
 job group of its own for every branch (`e2e-ha-vm-test-vms`, never
-cancelled): there is one set of test VMs, so VM runs queue. GitHub keeps one
+cancelled): there is one set of test VMs, so VM runs queue (those of
+[`e2e-hostcare-vm`](#e2e-hostcare-vm-host-care-on-real-machines) too). GitHub keeps one
 waiting job per group: a third VM dispatch while one runs and one waits
 replaces the waiting one. `tests/test_ci_concurrency.py` evaluates both
 groups.
@@ -2232,6 +2233,150 @@ match the Hub" (`enroll/testdata/ssh_vectors.json` = the Hub's
 `internal/cliapi/testdata/vectors.json`); build-and-test's "Test enroll
 AppRole is least-privilege" checks the SSH paths on the real stack after
 `pki setup`.
+
+### `hostcare-rust` (the host care binary)
+
+[Host care](host-care.md) is optional: Portcullis runs the same with it off.
+Its binary `hostcare` has a job of its own (20 min, every push). The job
+runs:
+
+- the Rust crate check (`.github/ci/rust-crate-check.sh hostcare`: format,
+  Clippy, tests) and Clippy again without `test-hooks` (the release build);
+- the [Rust hardening](#rust-hardening) checks: the shared lint table and
+  `cargo deny`;
+- the unit tests, on recorded command outputs from real distributions, and
+  `tests/no_network.rs`: the sources open no socket;
+- the image build, then `.github/ci/hostcare-image.sh`: the image holds
+  exactly the two static binaries `/hostcare-linux-amd64` and
+  `/hostcare-linux-arm64`, owned by root, mode `0555`, and they run;
+- **Owner checks as root (tests/run_e2e.rs)**: the built binary against a
+  temporary root with the `test-hooks` feature (it can't be built in
+  release), run again as root for the ownership cases. It uses
+  `sudo env "PATH=$PATH" "CARGO_HOME=…" "RUSTUP_HOME=…" CARGO_TARGET_DIR=…
+  cargo test --offline --locked --features test-hooks --test run_e2e`, never
+  `sudo -E` (Ubuntu 26.04's sudo ignores it, and root then has no toolchain
+  or crate cache).
+
+### Host care shared vectors
+
+The host care documents have one set of test vectors and two metrics
+reference files, in core's `hostcare/testdata/contract/`. nodeadm and the Hub
+hold byte copies. The `unit-tests` step **Shared host-care vectors match the
+Hub and nodeadm** (`.github/ci/hostcare-vectors-match.sh`) compares nodeadm's
+copies always, and the Hub's from the same-named Hub branch, else Hub `main`.
+A difference fails the step. The `unit-tests` step **e2e-hostcare-vm's
+phases, a dry run against a fake ssh / sudo** (`tests/test_hostcare_vm.sh`)
+tests the e2e harness itself.
+
+### `e2e-hostcare-local` (host care on a hosted runner)
+
+Runs on every push, on a throwaway GitHub-hosted `ubuntu-24.04` runner, never
+the builder (90 min). It preps the runner like an Ubuntu server image, takes
+the same snapshot, freeze and put back as the VM job (below, without a
+marker: the runner is thrown away), and runs the reboot-free scenarios with
+the release `hostcare`: `hc_enable_restore`, `hc_hub_settings` and
+`hc_ops_running_postponed`. The freeze also offers one installed runtime
+package as a fake newer version, so `hc_enable_restore` proves host care
+holds it.
+
+### `e2e-hostcare-vm` (host care on real machines)
+
+Host care changes a server's packages and reboots it, so it is tested on
+real machines: the HA test VMs vm1 and vm2 (Ubuntu 24.04, Docker). It runs
+only for a `workflow_dispatch` with `-f runner=builder`, 210 min. It shares
+the concurrency group `e2e-ha-vm-test-vms` with
+[`e2e-ha-vm`](#e2e-ha-vm-high-availability-on-real-machines), so the two
+queue behind each other. vm3 and vm4 are never touched.
+
+The test build of `hostcare` (the `test-hooks` feature) adds a clock offset
+file, to move time forward. Reboots are real. vm1 gets a single-server install
+with test domains and Pebble as the certificate authority, so no public DNS or
+Let's Encrypt is used. With a `hc_worker_*` scenario selected, vm2 joins vm1
+as a Docker worker.
+
+| Step | What it does |
+|------|--------------|
+| Snapshot | `.github/ci/hostcare-prior-check.sh` records, per VM: hash, mode and owner of the apt, needrestart and systemd files and of host care's own paths; the states of the apt timers and services and of the host care units; every package and version; the running kernel |
+| Freeze | The dirty marker `/var/lib/e2e-hostcare-dirty` first. Then host care must not upgrade anything real: every site of every apt source is pinned at `-1`, and a local signed `file://` repository offers one test package, `pc-hc-e2e` 1.0 installed, 1.1 available. A simulated upgrade must change only that package |
+| Install, join | `./portcullis init --runtime docker` on vm1, with the test build staged; with the worker, `link init`, the server added through the Hub and `worker join` on vm2 (the join code only on stdin) |
+| Run | The scenarios below; after the first failure the rest is skipped |
+| Put back (always) | Per VM: `worker leave --yes` (vm2), `./portcullis host disable`, the test package, repository, pin and added kernels removed, a reboot when the running kernel changed, then the compare with the snapshot |
+
+**The VMs are never left changed for the HA drills.** Only a VM identical to
+its snapshot loses the marker; then it is reset and compared again. If a
+compare differs or a step fails, the job fails, the difference is in the job
+summary, and a matching golden snapshot is restored. With none, the marker
+stays, and the access step of the VM jobs refuses that VM until a golden
+restore or a reset by hand removes it.
+
+Scenarios (`tests/e2e/e2e_hostcare.py`):
+
+| Scenario | What it proves |
+|----------|----------------|
+| `hc_enable_restore` | Nothing exists before enable. Enable installs the units and the binary; a run upgrades only the test package and holds the container runtime packages; disable restores files, unit states and packages exactly and removes every host care path |
+| `hc_hub_settings` | Settings saved through the Hub API reach the server |
+| `hc_ops_running_postponed` | A running operation, or a stale operations file, postpones the reboot |
+| `hc_reboot_window` | A pending reboot happens in the window, after a backup, and the server comes back `healthy` |
+| `hc_cli_reboot_unlimited` | `./portcullis host reboot` isn't held by the 24 h limit; a reboot request written as the Hub's still waits (`rate_limited`) |
+| `hc_backup_failed_postponed` | A failed backup postpones the reboot |
+| `hc_boot_hold` | An unhealthy boot sets the hold; no reboot until `./portcullis host clear-hold` |
+| `hc_post_boot_container_restart` | A container that stays down after the boot is started once; if it can't start, the hold is set |
+| `hc_old_kernels` | Only the kernels to keep stay installed |
+| `hc_hub_reboot_request` | A reboot requested through the Hub waits for the 24 h limit, then runs in a window |
+| `hc_worker_enable_settings` | vm2 as a worker: the Hub shows it on, and a mode change reaches it |
+| `hc_worker_reboot_window` | The worker reboots with no backup there; the primary is untouched |
+| `hc_worker_ops_block` | A long operation on the worker postpones its reboot |
+| `hc_worker_metrics` | The worker's host care metrics reach the primary's Prometheus |
+
+The first three run in `e2e-hostcare-local` too; the others need reboots or
+the test build, so only the VMs run them.
+
+```bash
+gh workflow run ci.yml --ref <branch> -f runner=builder -f jobs=e2e-hostcare-vm -f scenarios=hc_enable_restore
+```
+
+### Host care on workers and Kubernetes (e2e)
+
+| Job | Scenario | What it proves |
+|-----|----------|----------------|
+| `e2e-servers-podman` | `hostcare_worker_carrier` | The agent carries the documents for a rootless Podman worker, with the real user mapping: status to the Hub, settings and running operations to the worker (its own only), the worker's `portcullis_host_info{server="w1",carrier="worker"}` on `wg`'s metrics, off again when the folder is removed. No real `hostcare` runs |
+| `e2e-ha-k3d` | `ha_hostcare_settings_roundtrip` | Settings saved through the Hub's control socket reach nodeadm with the next seq; a save through an off node is refused; a node switched off through the Hub reaches nodeadm, and turning it on through the Hub is refused. k3d nodes have no systemd, so no host care runs on them |
+| `e2e-ha-vm` | `ha_vm_hostcare_enable` | `./portcullis host enable` on the install host and `sudo /usr/local/lib/portcullis/nodeagent hostcare enable` on two more nodes; the fourth stays off, with nothing written |
+| `e2e-ha-vm` | `ha_vm_hostcare_node_off` | The Hub turns a node off and it is restored; turning it on again is done on the node |
+| `e2e-ha-vm` | `ha_vm_hostcare_reboot_one_at_a_time` | Two nodes need a reboot: one window at a time, each drained first, the cluster whole after each |
+| `e2e-ha-vm` | `ha_vm_hostcare_install_host` | The install host takes a core backup, reboots, and sign-in comes back |
+| `e2e-ha-vm` | `ha_vm_hostcare_disable` | `./portcullis host disable --all-nodes` restores every node |
+
+The `e2e-ha-vm` host care scenarios run in their own step, **Host care on the
+HA VMs** (180 min), after the drills. They use the same snapshot, freeze and
+put back as `e2e-hostcare-vm` on all four VMs (`e2e-ha-vm-setup.sh
+hostcare-begin` / `hostcare-end`, the put back always), and a run that
+selects one is never kept (`keep=true`).
+
+### Host care UI (Hub)
+
+The Hub's Playwright suite includes `ui/e2e/host-care.spec.ts`, the
+[Host care](hub.md#host-care) section of the Doctor tab, against fixtures:
+off (one line, no buttons, no control that turns host care on), scheduled
+and postponed reboots, the hold, settings not yet applied, the exact body of
+a settings save, the fresh sign-in of **Reboot now**, read-only while signed
+in as someone else, workers and Kubernetes nodes with **Turn host care off**.
+
+### Host care release gate (Fedora, manual)
+
+No CI job runs Fedora: neither the dnf path on a real system nor SELinux with
+rootless Podman. The dnf parts are covered only by tests on recorded outputs.
+Before a release, on Fedora with SELinux enforcing and rootless Podman, check
+by hand:
+
+- `./portcullis host enable`, then `disable`: the installed packages (`rpm
+  -qa`), the dnf5 automatic configuration file and the unit states are the
+  same as before;
+- a reboot in the window, with its backup run as the operator;
+- the post-boot check reports `healthy` once the user manager is up;
+- a forced unhealthy boot sets the hold, and `./portcullis host clear-hold`
+  clears it;
+- the kept kernels are right with `kernel-core`.
 
 ### Caching
 

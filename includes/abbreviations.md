@@ -197,3 +197,4 @@
 *[host care]: Opt-in upkeep of a server's operating system: security updates, announced reboots and health checks
 *[Host care]: Opt-in upkeep of a server's operating system: security updates, announced reboots and health checks
 *[hostcare]: Host care's one-shot root program on each server: it does every check, fix and reboot decision
+*[boot-loop hold]: Host care's stop on every further reboot of a server that came back unhealthy; cleared on the server with host clear-hold

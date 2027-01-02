@@ -4,7 +4,7 @@ This page covers what the core stack (`docker-compose.yml` in the core repo)
 does to limit the damage a compromised component can do, and where it can't:
 the threat model, network layout, Docker socket proxies, per-service container
 settings, the secrets containers read, the shared-folder fixer, LAN-only
-ports, header trust, the VPN service and worker servers.
+ports, header trust, the VPN service, worker servers and host care.
 
 ## Threat model summary
 
@@ -2500,6 +2500,158 @@ Details: [SSH Access](ssh-access.md) and [contracts §18](../guides/integration-
 - **No secrets anywhere.** Codes, verifiers, tokens, enrolment secrets and
   private keys are never on a command line, in a log, an error or the
   audit; the audit, the issued index and the history keep key fingerprints.
+
+## Host care
+
+[Host care](host-care.md) is optional and off by default. It updates and
+reboots the server's operating system, so part of it runs as root. Portcullis
+runs the same with it off, and nothing in the core depends on it.
+
+**Off means off.** While host care is off on a server, nothing for it is
+created or written there: no program, unit, folder, or extra mount in the Hub.
+The Hub and the worker agent never create its folders. The one exception: a
+[Kubernetes](kubernetes.md) node turned off on the node keeps an empty marker
+until the cluster has been told.
+
+**Turning it on takes access to the server.** The Hub has no way to turn host
+care on. It can turn it off, on Kubernetes nodes only.
+
+### What runs as root
+
+| Server | What runs as root |
+|--------|-------------------|
+| Single server, primary or worker | `/usr/local/lib/portcullis/hostcare` (root-owned, `0755`), started by systemd |
+| Kubernetes node | The same program, started by `nodeagent` as the transient systemd unit `portcullis-nodeagent-hostcare` (`systemd-run --wait --pipe --collect`). It is on the node only while host care is on there (or a turn-on or turn-off did not finish) |
+
+- It runs, does one job and exits. It is never a daemon.
+- It opens no network connection itself; the package manager it runs
+  downloads packages. A test (`tests/no_network.rs`) checks that its sources
+  open no socket.
+- The units add no systemd sandboxing. Treat the program as root.
+- On Kubernetes it runs **outside `nodeagent`'s own sandbox**: as a transient
+  unit of its own, so the package manager can write where it must. `nodeagent`
+  never kills it. If `nodeagent` stops waiting (a restart, its 2 h limit, a
+  Ctrl-C of the CLI), the unit runs to its end, and the next round sees it as
+  busy.
+- `hostcare` never runs your checkout as root. It runs `./portcullis` and the
+  container engine as the operator, with a clean environment, and
+  `./portcullis host enable` refuses to run as root.
+- On a single server, primary or worker, `./portcullis host enable` builds the
+  program from the checkout and installs a root-owned copy. So the checkout
+  must be trustworthy when you run `enable` (and `disable`, which reinstalls a
+  missing program). On Kubernetes `nodeagent` checks the program's sha256
+  against the one the cluster gives.
+- The CLI reads `status.json` and `config.json` in a single open, and
+  installs every file (program `0755`, configuration and units `0644`) through
+  one open of the staged copy: a file swapped after a check can't change what
+  is read or installed. A symlink, a non-regular file or an oversized one is
+  refused.
+
+On a single server, primary or worker, `enable` installs these units.
+`disable` removes them. Kubernetes nodes get none.
+
+| Unit | Does |
+|------|------|
+| `portcullis-host.timer` | Starts the service hourly |
+| `portcullis-host.service` | One run: `hostcare run` |
+| `portcullis-host-request.path` | Starts a run when a reboot request is written |
+| `portcullis-host-boot.service` | Checks the server's health after a reboot by host care |
+
+### The files between Portcullis and root
+
+The Hub, the agent and `nodeagent` never call the root program with arguments
+of their choosing. They write a few small files, and `hostcare` reads them.
+`<in>` and `<out>` are:
+
+| Server | `<in>` (written for `hostcare`) | `<out>` (written by `hostcare`) | Writer of `<in>` |
+|--------|------|-------|--------|
+| Single server or primary | `hostcare-data/hub/`, the Hub's, `0750` | `hostcare-data/host/`, root, `0755` | The Hub (uid 10001) |
+| Worker | `worker-data/hostcare/`, the agent's, `0750` (uid 10008, gid 10001) | the same folder | The agent (uid 10008) |
+| Kubernetes node | `/var/lib/portcullis/nodeagent/hostcare/`, root, `0700` | the same folder | `nodeagent` (root) |
+
+| File | Written by | Read by | Owner and mode | Size cap |
+|------|-----------|---------|----------------|----------|
+| `<in>/settings.json` | Writer of `<in>` | `hostcare` | writer, `0640` | 4 KiB |
+| `<in>/request.json` (a reboot) | Writer of `<in>` | `hostcare` | writer, `0640` | 1 KiB |
+| `<in>/running-ops.json` | Writer of `<in>` | `hostcare` | writer, `0640` | 64 KiB |
+| `<in>/maintenance.json` (Kubernetes) | `nodeagent` | `hostcare` | root, `0600` | 1 KiB |
+| `<out>/status.json` | `hostcare` | Hub, agent, `nodeagent`, CLI | root, `0644` | 64 KiB |
+| `monitoring/textfile/host.prom` (primary) | `hostcare` | textfile exporter, Hub | root, `0644` | — |
+| `/etc/portcullis-hostcare/config.json` | The installer | `hostcare` | root, `0644` | — |
+| `/var/lib/portcullis-hostcare/state.json`, `prior.json` | `hostcare` | `hostcare` | root, `0600` | — |
+| `/run/portcullis-hostcare.lock` | `hostcare` | — | root, `0600` | — |
+
+The rules, from [contract §21.1](../guides/integration-contracts.md#211-host-files):
+
+- An input file counts only if it is a regular file (never a symlink), owned
+  by the expected writer, not writable by group or others, within its cap and
+  valid. Unknown, duplicate, missing or null keys are refused.
+- A refused file counts as missing. Bad settings leave the last good ones in
+  place. With no valid settings at all, host care only reports.
+- A `running-ops.json` that is missing, invalid, older than 10 minutes or more
+  than 5 minutes ahead of the server's clock counts as "an operation is
+  running", so reboots wait.
+- `hostcare` writes through a temporary file and a rename, and follows no
+  symlink anywhere in the path.
+- `status.json` is world-readable. It holds no environment, tokens or package
+  manager output, and kernel messages are redacted.
+- On a worker the folder belongs to the agent, so its report is only as
+  trustworthy as the agent. The agent checks every document with the same
+  rules before it writes it, and answers the Hub's pushes only on its control
+  certificate ([The agent](#the-agent)).
+
+### What a compromised Hub can do
+
+Under Docker the Hub is already [effectively host root](#threat-model-summary),
+and under [rootless Podman](#rootless-podman) it is operator-equivalent. This
+list is only what host care's own interface gives it:
+
+| Through host care it can | Within these bounds |
+|--------------------------|---------------------|
+| Change the settings | Mode `A`, `B` or `C`; a 60 to 360 minute window; 1 to 90 days of grace; security or all updates. So it can postpone automatic reboots indefinitely |
+| Ask for a reboot, at once or in the next window | It needs no 24 h announcement and also installs held runtime upgrades, so it can trigger an unannounced engine upgrade and reboot, with sign-in down on a server that holds the core. At most one per 24 h per server. The hold, the running-operations check, the backup and the other [reboot steps](host-care.md#when-it-reboots) still apply. The fresh sign-in is checked by the Hub, so it does not protect against the Hub itself |
+| Report running operations | False entries postpone reboots. An empty list hides an operation the Hub runs (a running `./portcullis` command still blocks) |
+| Turn a Kubernetes node's host care off | Never on |
+
+Through these files it cannot run a command, name a package, touch another
+file, clear a hold or turn host care on. On workers and Kubernetes nodes the
+Hub's requests arrive through the agent or nodeadm, with the same bounds.
+
+### Each node speaks only for itself
+
+On Kubernetes, each node reaches nodeadm with requests signed by its own
+certificate. nodeadm takes the node's identity from that certificate only,
+never from the request.
+
+- A node reads the cluster's settings, its own reboot request and off order,
+  and one cluster-wide "busy" flag. It sees nothing about other nodes.
+- A node can post only its own report. A report naming another node is
+  refused.
+- nodeadm grants a node a maintenance window only inside the host-care
+  window, or while a reboot request made in the Hub for it is pending, at most
+  once per 24 h, and one node at a time.
+- The program's download is not signed. The node checks its sha256 before it
+  installs it.
+
+These limits bound what a node can get from the cluster. They do not restrain
+root on that node, which can reboot it anyway and can report what it likes
+about itself.
+
+### SELinux and rootless Podman
+
+The Hub writes to `hostcare-data/hub` through a bind mount that exists only
+while host care is on: the CLI adds it only while that folder exists and the
+timer is enabled. So turning host care off can't be undone by a later
+`./portcullis up`.
+
+- Under Podman with SELinux enforcing, that folder is bound with `Z` (private
+  to the Hub), and `hostcare-data/host` is bound read-only, also with `Z`.
+  Nothing else is relabelled for host care.
+- Elsewhere the Hub reads `hostcare-data/host` through its read-only view of
+  the checkout.
+- Under rootless Podman the folder belongs to the Hub's mapped subordinate id.
+  `hostcare` still runs as root on the host, and runs `./portcullis` and
+  Podman as the operator.
 
 ## Domains service
 

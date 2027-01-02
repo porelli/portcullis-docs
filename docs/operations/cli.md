@@ -106,6 +106,12 @@ the core checkout: `./portcullis`. There are no other scripts.
 | | [`mail restore-hold clear`](#mail-restore-hold-clear) | Lift a core restore's stale hold on the provider |
 | SSH | [`ssh enroll-self`](#ssh-enroll-self) | Enrol this server as a managed SSH host |
 | | [`ssh breakglass-cert`](#ssh-breakglass-cert) | Sign an emergency SSH certificate in Vault when the Hub is down |
+| Host care | [`host enable`](#host-enable) | Turn host care on: updates, reboot policy, checks |
+| | [`host disable`](#host-disable) | Turn it off and restore the package manager's configuration |
+| | [`host status`](#host-status) | Updates, reboot pending or scheduled, kernel errors, checks |
+| | [`host run`](#host-run) | Run the hourly check now |
+| | [`host reboot`](#host-reboot) | Ask for a reboot now or in the next window |
+| | [`host clear-hold`](#host-clear-hold) | Clear the hold set after an unhealthy reboot |
 | Kubernetes | [`kube check`](#kube-check) | Refresh the cluster check the Hub reads (`init`'s timer: every 6 h) |
 | | [`kube params-sync`](#kube-params-sync) | Rewrite the admission params from the cluster addresses (its timer: every 30 s) |
 | | [`node add`](#node-add) | A join code for a new cluster node (the code on stdout, once) |
@@ -433,6 +439,10 @@ Prints a health overview:
   refuses the refresh) is named: "the domains image is older than this CLI
   (run ./portcullis up)", with the cached plan marked stale. `status --textfile` runs once after each scheduled
   backup, so this adds no steady lookups
+- **Host**: the [host care](host-care.md) block, as
+  [`host status`](#host-status) prints it with at most 5 kernel groups, or
+  one line while host care is off. `--json`: `host{}`. It never changes the
+  exit code.
 
 Exits 1 if a host check fails, if a core service is down or unhealthy, if Vault is not active, if
 the passkey policy drifted, if such a container exists, if mcp-gate
@@ -1421,6 +1431,10 @@ worker's identity, takes the agent down and removes `worker-data/` (after
 you type `leave`; `--yes` skips it). Remove or revoke the server in the
 primary's Hub too.
 
+`leave` doesn't touch [host care](host-care.md). If it is still on, `leave`
+warns "host care is still on on this host (its units, config and state
+remain): run ./portcullis host disable" and still exits 0.
+
 ### worker stop, worker start
 
 ```
@@ -1684,6 +1698,202 @@ writes the roles from its grants). The key file is one public key line
 audit (`ssh.certificate.breakglass`) and raises a doctor warning at its next
 start.
 
+## Host care
+
+[Host care](host-care.md) is optional and off by default: OS updates, the
+reboot policy and health checks of this server. Each server is turned on by
+itself, on that server; a worker too.
+
+`./portcullis host` runs as the operator (the account that runs
+`./portcullis`) and does the root steps through `sudo`. When there is no root
+(not root, `sudo -n` refused, no terminal for a password), `enable` and
+`disable` change nothing, print the exact commands to run, and exit 1. Run as
+root, the other commands do the root steps directly, but **`enable` refuses
+to run as root**: host care runs `./portcullis` as the operator and records
+that account. Argument errors exit 2; `--help` works without `.env`.
+
+On a worker, the status is in the agent's `worker-data/hostcare`, which only
+root can read: `host status` and `status` read it through `hostcare status
+--json`, as root or with `sudo -n` (never a password prompt).
+
+### host enable
+
+```
+./portcullis host enable [--mode A|B|C] [--window SPEC] [--grace DAYS] [--all-updates | --security-only]
+```
+
+Turns host care on for this host. It needs systemd and a
+[supported distribution](host-care.md#where-it-runs).
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--mode A\|B\|C` | `C` | A: reboot in the window. B: never on its own, remind. C: remind, then reboot in the first window after the grace period ([When it reboots](host-care.md#when-it-reboots)) |
+| `--window SPEC` | `sun@03:00+120` | `<days>@<HH:MM>[+<minutes>]`, in the server's time zone. `<days>`: `daily` or a comma list of `mon` … `sun`; minutes 60–360 (default 120). Examples: `daily@04:30`, `sat,sun@02:00+180` |
+| `--grace DAYS` | `14` | 1–90 |
+| `--security-only` | yes | Install security updates only |
+| `--all-updates` | | Install all updates |
+
+On a single server, primary or worker, the options set this server's
+settings; an option you leave out gets its default, also when you run
+`enable` again. A later change in the Hub replaces them. `enable` builds the
+`hostcare` program from the checkout, records and changes the package
+manager's configuration ([What enable changes](host-care.md#what-enable-changes)),
+runs host care once, enables the units, and on a single server or primary
+recreates the Hub with host care's folder. It ends with "Host care is on:
+mode …, window …, grace … days, … updates".
+
+- **A failed first `enable`** puts back everything it changed and removes
+  host care again, or, when it can't tell that nothing was changed, keeps its
+  record and says to run `./portcullis host disable`.
+- **A failed second `enable`** (host care already on) rolls nothing back:
+  host care stays on, and the first record is kept, so a later `disable`
+  still restores the server as it was before the first `enable`.
+
+On the Kubernetes install host, `enable` turns this node on through
+`nodeagent`, and the options go to the cluster's settings
+([Host care on Kubernetes](host-care.md#host-care-on-kubernetes)). On a node
+that is already on it prints "host care is already on" and changes nothing.
+Exit 6 means a host-care run or another enable or disable was still going:
+nothing was removed. Another Kubernetes node is turned on on that node itself;
+`--node` is refused here.
+
+### host disable
+
+```
+./portcullis host disable [--node ID | --all-nodes]
+./portcullis host disable --hub-only
+```
+
+Turns host care off and restores the package manager's configuration exactly.
+On a single server, primary or worker, in this order:
+
+1. It stops the timer and the request path, so no new run starts, and waits
+   for a run that is going, at most an hour. **A run is never stopped**: past
+   the hour, on an interrupt or a state it can't read, it starts the timer
+   and path again and exits 1 with nothing else changed. Then it disables
+   the units.
+2. A single server or primary recreates the Hub without host care's folder
+   (on a stopped stack this starts the Hub alone).
+3. `hostcare disable` puts back the recorded units with every timer kept
+   stopped, waits (at most an hour) until the distribution's automatic
+   update service is idle, and only then restores the files, removes the
+   packages `enable` installed, starts the timers that were active, and
+   removes host care's folders and state.
+4. It removes the program, its configuration and the units.
+
+It ends with "Host care is off; the package-manager configuration is as it
+was before enable". With nothing left it prints "host care is already off".
+
+If it stops on the way, run it again: it continues with what is left. An
+interrupted `disable` leaves the units disabled and says whether the package
+manager's configuration is still host care's or already restored
+([An interrupted disable](host-care.md#an-interrupted-disable)). If the record
+of the old configuration is damaged, it stops and says what to fix; if the
+record is gone, it removes host care, says the configuration was not
+restored, and exits 1.
+
+| Option | Meaning |
+|--------|---------|
+| `--node ID` | Kubernetes install host: turn host care off on that node. It acts at its next poll, within 5 minutes; the command doesn't wait |
+| `--all-nodes` | Kubernetes install host: turn it off on every node, this one included. It doesn't wait either: check with `host status` |
+| `--hub-only` | Single server or primary only, no root: recreate the Hub without host care's folder. The operator's step when `sudo` fails and the root commands are printed; allowed only while host care is being turned off or is off |
+
+On the Kubernetes install host, plain `disable` turns this node off: first
+through the Hub (nodeadm records who and when, bounded at 60 s), then on the
+node itself. If the Hub's off fails, the local disable still runs and the
+command exits 1 at the end. If a host-care run is still going on the node,
+it exits 1 and says to wait for it (`journalctl -u
+portcullis-nodeagent-hostcare`) and run `disable` again. On another node run
+`sudo /usr/local/lib/portcullis/nodeagent hostcare disable` there.
+
+`--node` and `--all-nodes` together, or either one off the Kubernetes install
+host, exit 2.
+
+### host status
+
+```
+./portcullis host status [--json]
+```
+
+Prints the Host block: mode, window and grace, pending and held updates, the
+reboot (scheduled, postponed with the reason, or held), every kernel error
+group and every check that isn't ok. A report more than 2 h old is marked
+stale. While host care is off it is one line saying so. On the Kubernetes
+install host it shows every node, this one first.
+
+[`status`](#status) shows the same block, with at most 5 kernel groups. Host
+care's findings never change the exit code of `./portcullis status`.
+
+| Option | Meaning |
+|--------|---------|
+| `--json` | `{"enabled", "status", "stale", "problems"}`; on the Kubernetes install host `{"nodes": [{"node", "enabled", "status", "last_off"}]}` from the Hub |
+
+### host run
+
+```
+./portcullis host run
+```
+
+Runs host care's hourly check now (root through `sudo`). A run can reboot the
+server if a reboot is due. The exit code is `hostcare`'s: 0 the run finished
+(findings are in the status), 1 a step failed, 6 "a host care run is already
+going". With host care off it exits 1: "host care is off (./portcullis host
+enable)".
+
+### host reboot
+
+```
+./portcullis host reboot [--at window|now]
+```
+
+Asks for a reboot, also in mode `B` (root through `sudo`).
+
+| Option | Meaning |
+|--------|---------|
+| `--at window` | In the next window (default). The request expires at the end of the first window that starts after it |
+| `--at now` | At once, without waiting for the window. The request expires after 6 h |
+
+A reboot asked here is never held by host care's own 24 h limit, and needs no
+24 h announcement; every other [step](host-care.md#when-it-reboots) applies.
+It counts as the last reboot, so a later automatic or Hub-requested one waits
+24 h. On a single server, primary or worker the run starts at once. On the
+Kubernetes install host it still waits for nodeadm's maintenance window and
+its once-per-24 h limit, and `nodeagent` acts on it at its next round. Any
+failure exits 1.
+
+### host clear-hold
+
+```
+./portcullis host clear-hold
+```
+
+Clears a boot-loop hold after an unhealthy reboot (root through `sudo`). Find
+and fix the cause first: [`host status`](#host-status) shows why the hold was
+set. The clear is stored, and the next run applies it; with no hold it prints
+"no hold is set". On a Kubernetes node other than the install host, run
+`sudo /usr/local/lib/portcullis/hostcare clear-hold --actor <you>`. Any
+failure exits 1.
+
+### The hostcare program
+
+`/usr/local/lib/portcullis/hostcare` is the root program the commands above
+drive. You need it directly only on a Kubernetes node that isn't the install
+host.
+
+| Exit | Meaning |
+|------|---------|
+| 0 | Done |
+| 1 | Failed (it says what) |
+| 2 | Usage |
+| 3 | Unsupported host |
+| 4 | Not root |
+| 5 | Its configuration is missing or invalid |
+| 6 | Another `hostcare` is running |
+
+`hostcare status` exits 1 when there is no status yet or it can't be read, and
+never 5. `request` and `clear-hold` only store a request for the next run, so
+they never wait for a run that is going.
+
 ## Kubernetes
 
 ### kube check
@@ -1757,6 +1967,10 @@ machine, run the printed `curl … | sudo sh` and paste the code when asked
 (it is never typed on a command line). **Joining as a server gives that
 machine full control of the cluster.** See
 [High Availability → Adding nodes](high-availability.md#adding-nodes).
+
+To turn [host care](host-care.md#host-care-on-kubernetes) on as the node
+joins, end the printed command with `| sudo sh -s -- --hostcare` (`node add`
+says so). The Hub's **Add server** dialog shows only the plain command.
 
 ### node list
 
